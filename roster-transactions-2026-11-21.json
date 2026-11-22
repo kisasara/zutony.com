@@ -1,0 +1,82 @@
+{
+  "checked": "2026-11-21",
+  "source": "https://basketball.fantasysports.yahoo.com/nba/106209/transactions?transactionsfilter=all&mid=1",
+  "transactions": [
+    {
+      "date": "2026-10-27",
+      "drop": "brook-lopez"
+    },
+    {
+      "date": "2026-10-28",
+      "add": "jalen-green",
+      "drop": "sam-hauser",
+      "method": "Waivers"
+    },
+    {
+      "date": "2026-10-30",
+      "add": "aday-mara",
+      "drop": "saddiq-bey"
+    },
+    {
+      "date": "2026-11-06",
+      "add": "kenrich-williams",
+      "drop": "kyle-kuzma"
+    },
+    {
+      "date": "2026-11-07",
+      "add": "brayden-burries",
+      "drop": "kenrich-williams"
+    },
+    {
+      "date": "2026-11-11",
+      "add": "aaron-nesmith"
+    },
+    {
+      "date": "2026-11-12",
+      "add": "sion-james",
+      "drop": "aaron-nesmith"
+    },
+    {
+      "date": "2026-11-13",
+      "drop": "sion-james"
+    },
+    {
+      "date": "2026-11-14",
+      "drop": "kristaps-porzingis"
+    },
+    {
+      "date": "2026-11-14",
+      "add": "nolan-traore"
+    },
+    {
+      "date": "2026-11-14",
+      "add": "bones-hyland"
+    },
+    {
+      "date": "2026-11-16",
+      "drop": "nolan-traore"
+    },
+    {
+      "date": "2026-11-19",
+      "add": "cj-mccollum",
+      "method": "Waivers"
+    },
+    {
+      "date": "2026-11-19",
+      "drop": "cason-wallace"
+    },
+    {
+      "date": "2026-11-19",
+      "add": "joan-beringer"
+    },
+    {
+      "date": "2026-11-20",
+      "add": "bilal-coulibaly",
+      "drop": "joan-beringer"
+    },
+    {
+      "date": "2026-11-21",
+      "drop": "bilal-coulibaly"
+    }
+  ]
+}

@@ -1,11 +1,12 @@
 {
-  "checked": "2026-10-26",
+  "checked": "2026-11-21",
   "source": "https://basketball.fantasysports.yahoo.com/nba/106209/transactions?transactionsfilter=all&mid=1",
   "newForDays": 14,
   "players": {
     "kristaps-porzingis": {
       "joined": "2026-10-20",
-      "method": "Waivers"
+      "method": "Waivers",
+      "left": "2026-11-14"
     },
     "sam-merrill": {
       "joined": "2026-10-22",
@@ -14,7 +15,8 @@
     },
     "brook-lopez": {
       "joined": "2026-10-23",
-      "method": "Free agent"
+      "method": "Free agent",
+      "left": "2026-10-27"
     },
     "duncan-robinson": {
       "joined": "2026-10-23",
@@ -22,11 +24,13 @@
     },
     "sam-hauser": {
       "joined": "2026-10-26",
-      "method": "Free agent"
+      "method": "Free agent",
+      "left": "2026-10-28"
     },
     "kyle-kuzma": {
       "joined": "2026-10-26",
-      "method": "Free agent"
+      "method": "Free agent",
+      "left": "2026-11-06"
     },
     "reed-sheppard": {
       "joined": "draft",
@@ -37,6 +41,66 @@
       "joined": "draft",
       "left": "2026-10-22",
       "method": "Draft"
+    },
+    "jalen-green": {
+      "joined": "2026-10-28",
+      "method": "Waivers"
+    },
+    "saddiq-bey": {
+      "joined": "draft",
+      "method": "Draft",
+      "left": "2026-10-30"
+    },
+    "aday-mara": {
+      "joined": "2026-10-30",
+      "method": "Free agent"
+    },
+    "kenrich-williams": {
+      "joined": "2026-11-06",
+      "method": "Free agent",
+      "left": "2026-11-07"
+    },
+    "brayden-burries": {
+      "joined": "2026-11-07",
+      "method": "Free agent"
+    },
+    "aaron-nesmith": {
+      "joined": "2026-11-11",
+      "method": "Free agent",
+      "left": "2026-11-12"
+    },
+    "sion-james": {
+      "joined": "2026-11-12",
+      "method": "Free agent",
+      "left": "2026-11-13"
+    },
+    "nolan-traore": {
+      "joined": "2026-11-14",
+      "method": "Free agent",
+      "left": "2026-11-16"
+    },
+    "bones-hyland": {
+      "joined": "2026-11-14",
+      "method": "Free agent"
+    },
+    "cj-mccollum": {
+      "joined": "2026-11-19",
+      "method": "Waivers"
+    },
+    "cason-wallace": {
+      "joined": "draft",
+      "method": "Draft",
+      "left": "2026-11-19"
+    },
+    "joan-beringer": {
+      "joined": "2026-11-19",
+      "method": "Free agent",
+      "left": "2026-11-20"
+    },
+    "bilal-coulibaly": {
+      "joined": "2026-11-20",
+      "method": "Free agent",
+      "left": "2026-11-21"
     }
   }
 }
