@@ -462,7 +462,20 @@ function Players(props) {
                         >
                           ◀
                         </StepBtn>
-                        <DateText>{formatShortDate(activeDate)}</DateText>
+                        <DateSelect
+                          aria-label='Select date'
+                          value={activeDate || ''}
+                          onChange={(e) => {
+                            const idx = dates.indexOf(e.target.value);
+                            if (idx >= 0) setDateIdx(idx);
+                          }}
+                        >
+                          {[...dates].reverse().map((dt) => (
+                            <option key={dt} value={dt}>
+                              {formatShortDate(dt)}
+                            </option>
+                          ))}
+                        </DateSelect>
                         <StepBtn
                           type='button'
                           disabled={effectiveDateIdx >= dates.length - 1}
@@ -805,10 +818,20 @@ const StepBtn = styled.button`
   }
 `;
 
-const DateText = styled.span`
-  padding: 0 6px;
+const DateSelect = styled.select`
+  padding: 4px 6px;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
   font-weight: 500;
   color: var(--text);
+  cursor: pointer;
+  outline: none;
+
+  option {
+    background: var(--surface);
+    color: var(--text);
+  }
 `;
 
 const TableScroll = styled.div`

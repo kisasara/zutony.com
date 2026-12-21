@@ -513,7 +513,8 @@ def espn_get_current_season_year() -> int:
 def espn_fetch_players_and_daily(season_year: int) -> tuple[pd.DataFrame, pd.DataFrame]:
     season_url = f"https://lm-api-reads.fantasy.espn.com/apis/v3/games/fba/seasons/{season_year}"
     season_info = requests.get(season_url, timeout=30).json()
-    scoring_period = max(1, int(season_info["currentScoringPeriod"]["id"]) - 1)
+    current_scoring_period = max(1, int(season_info["currentScoringPeriod"]["id"]))
+    scoring_period = max(1, current_scoring_period - 1)
 
     league_url = ESPN_BASE_URL.format(season_year, ESPN_DATA_FETCH_LEAGUE_ID)
 
@@ -535,6 +536,12 @@ def espn_fetch_players_and_daily(season_year: int) -> tuple[pd.DataFrame, pd.Dat
     r_players.raise_for_status()
     players_df = transform_espn_players(r_players.json())
 
+    daily_df = espn_fetch_daily_period(season_year, scoring_period)
+    return players_df, daily_df, current_scoring_period
+
+
+def espn_fetch_daily_period(season_year: int, scoring_period: int) -> pd.DataFrame:
+    league_url = ESPN_BASE_URL.format(season_year, ESPN_DATA_FETCH_LEAGUE_ID)
     daily_filter = json.dumps(
         {
             "players": {
@@ -556,9 +563,7 @@ def espn_fetch_players_and_daily(season_year: int) -> tuple[pd.DataFrame, pd.Dat
         timeout=45,
     )
     r_daily.raise_for_status()
-    daily_df = transform_espn_daily(r_daily.json())
-
-    return players_df, daily_df
+    return transform_espn_daily(r_daily.json())
 
 
 def transform_espn_players(raw: dict[str, Any]) -> pd.DataFrame:
@@ -785,12 +790,16 @@ def build_unrostered_daily(
     return d.head(4)
 
 
-def build_daily_alerts(daily: pd.DataFrame, existing_board: dict[str, Any]) -> dict[str, Any]:
+def build_daily_alerts(
+    daily: pd.DataFrame,
+    existing_board: dict[str, Any],
+    date_str: str | None = None,
+) -> dict[str, Any]:
     board = dict(existing_board or {})
     if daily.empty:
         return board
 
-    today_str = date.today().strftime("%Y-%m-%d")
+    today_str = date_str or date.today().strftime("%Y-%m-%d")
     minutes_cutoff = 20
     minimum_display = 4
 
@@ -816,25 +825,16 @@ def build_daily_alerts(daily: pd.DataFrame, existing_board: dict[str, Any]) -> d
             today_entries[f"!{alert_type}_stat{idx}"] = rec
 
     board[today_str] = today_entries
-    sorted_dates = sorted(board.keys())[-14:]
+    sorted_dates = sorted(board.keys())[-30:]
     return {d: board[d] for d in sorted_dates}
 
 
-def build_daily_boxscores(
-    daily: pd.DataFrame,
-    existing_boxscores: dict[str, Any],
-) -> dict[str, Any]:
-    boxes = dict(existing_boxscores or {})
+def _compact_boxscore_rows(daily: pd.DataFrame) -> list[dict[str, Any]]:
     if daily.empty:
-        return boxes
-
-    eastern = timezone(timedelta(hours=-5))
-    today_str = datetime.now(eastern).strftime("%Y-%m-%d")
-
+        return []
     played = daily[daily["mins"] > 0].copy()
     if played.empty:
-        played = daily.copy()
-
+        return []
     compact_rows: list[dict[str, Any]] = []
     for rec in clean_records(played):
         compact_rows.append(
@@ -858,10 +858,80 @@ def build_daily_boxscores(
                 "gs": round(float(rec.get("gs", 0)), 1),
             }
         )
+    return compact_rows
 
-    boxes[today_str] = compact_rows
-    sorted_dates = sorted(boxes.keys())[-14:]
-    return {d: boxes[d] for d in sorted_dates}
+
+def backfill_daily_boxscores(
+    season_year: int,
+    current_scoring_period: int,
+    latest_daily: pd.DataFrame,
+    nba_schedule: list[dict[str, Any]],
+    existing_boxscores: dict[str, Any],
+    backfill_days: int = 14,
+    max_cached_days: int = 30,
+) -> tuple[dict[str, Any], str]:
+    boxes = dict(existing_boxscores or {})
+
+    # Map ESPN scoringPeriod -> real NBA game date (YYYY-MM-DD)
+    sp_to_date: dict[int, str] = {}
+    for g in nba_schedule or []:
+        sp = int(g.get("scoringPeriod", 0) or 0)
+        dt = g.get("date")
+        if sp > 0 and dt and sp not in sp_to_date:
+            sp_to_date[sp] = dt
+
+    yesterday_sp = max(1, current_scoring_period - 1)
+    eastern = timezone(timedelta(hours=-5))
+    yesterday_date = sp_to_date.get(
+        yesterday_sp,
+        (datetime.now(eastern) - timedelta(days=1)).strftime("%Y-%m-%d"),
+    )
+    today_date = sp_to_date.get(current_scoring_period)
+
+    # Always refresh yesterday's completed slate
+    latest_rows = _compact_boxscore_rows(latest_daily)
+    if latest_rows:
+        boxes[yesterday_date] = latest_rows
+
+    # Identify past NBA game dates in the last `backfill_days` not yet cached
+    past_sps = sorted(sp for sp in sp_to_date.keys() if sp < yesterday_sp)
+    target_sps = past_sps[-backfill_days:]
+    missing_sps = [
+        sp for sp in target_sps if len(boxes.get(sp_to_date[sp], [])) < 10
+    ]
+
+    # Also check today's scoring period in case games have already started
+    sps_to_fetch = list(missing_sps)
+    if today_date:
+        sps_to_fetch.append(current_scoring_period)
+
+    if sps_to_fetch:
+        print(
+            f"Backfilling daily box scores for {len(sps_to_fetch)} scoring periods "
+            f"(missing history: {len(missing_sps)})..."
+        )
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            futs = {
+                pool.submit(espn_fetch_daily_period, season_year, sp): sp
+                for sp in sps_to_fetch
+            }
+            for fut in as_completed(futs):
+                sp = futs[fut]
+                dt = sp_to_date.get(sp)
+                if not dt:
+                    continue
+                try:
+                    rows = _compact_boxscore_rows(fut.result())
+                    if rows:
+                        boxes[dt] = rows
+                    elif sp == current_scoring_period:
+                        # Drop stale/mislabeled entry if today's games haven't started
+                        boxes.pop(dt, None)
+                except Exception as exc:
+                    print(f"Warning: failed to fetch daily box scores for {dt} (sp={sp}): {exc}")
+
+    sorted_dates = sorted(boxes.keys())[-max_cached_days:]
+    return {d: boxes[d] for d in sorted_dates}, yesterday_date
 
 
 # ---------------------------------------------------------------------------
@@ -982,7 +1052,7 @@ def main() -> int:
     # Fetch ESPN public NBA stats & schedule
     season_year = espn_get_current_season_year()
     print(f"Fetching ESPN public NBA stats & schedule for season {season_year}...")
-    espn_players_df, espn_daily_df = espn_fetch_players_and_daily(season_year)
+    espn_players_df, espn_daily_df, current_scoring_period = espn_fetch_players_and_daily(season_year)
     nba_schedule = fetch_nba_schedule(season_year)
     yahoo_week_schedule = build_yahoo_week_schedule(season_year, nba_schedule)
 
@@ -1037,11 +1107,23 @@ def main() -> int:
         if "!notice0" in existing_board[d_key]:
             existing_board.pop(d_key, None)
 
-    daily_boxscores = build_daily_boxscores(
-        espn_daily_df, existing_common.get("dailyBoxScores", {})
+    daily_boxscores, latest_game_date = backfill_daily_boxscores(
+        season_year,
+        current_scoring_period,
+        espn_daily_df,
+        nba_schedule,
+        existing_common.get("dailyBoxScores", {}),
     )
+    # Prune any mislabeled future messageboard date beyond latest_game_date if no games played
+    max_box_date = max(daily_boxscores.keys()) if daily_boxscores else latest_game_date
+    for d_key in list(existing_board.keys()):
+        if d_key > max_box_date:
+            existing_board.pop(d_key, None)
+
     common_payload = {
-        "messageboard": build_daily_alerts(espn_daily_df, existing_board),
+        "messageboard": build_daily_alerts(
+            espn_daily_df, existing_board, date_str=latest_game_date
+        ),
         "dailyBoxScores": daily_boxscores,
         "nbaSchedule": nba_schedule,
         "matchupsSchedule": {
@@ -1057,15 +1139,15 @@ def main() -> int:
     )
 
     latest_box_count = (
-        len(daily_boxscores[sorted(daily_boxscores.keys())[-1]])
-        if daily_boxscores
+        len(daily_boxscores[max_box_date])
+        if daily_boxscores and max_box_date in daily_boxscores
         else 0
     )
     print(
         f"Wrote {output_dir / 'league.json'} "
         f"({len(league_payload['teams'])} teams, {len(league_payload['players'])} players, "
         f"{len(league_payload['scoreboard'])} matchup rows) and {common_path} "
-        f"({latest_box_count} nightly box scores)."
+        f"({len(daily_boxscores)} cached dates, latest {max_box_date}: {latest_box_count} players)."
     )
     return 0
 
