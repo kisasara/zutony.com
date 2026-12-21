@@ -68,7 +68,8 @@ function Players(props) {
     data === undefined || commonData === undefined || isFetching;
 
   const [viewTab, setViewTab] = useState('nightly');
-  const [onlyFA, setOnlyFA] = useState(false);
+  const [teamFilter, setTeamFilter] = useState('all');
+  const [posFilter, setPosFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [dateIdx, setDateIdx] = useState(-1);
   const [nightSort, setNightSort] = useState({ key: 'gs', asc: false });
@@ -78,13 +79,22 @@ function Players(props) {
   const [selectedNorm, setSelectedNorm] = useState(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const { lookups, dates, byDate, poolList } = useMemo(() => {
+  const { lookups, dates, byDate, poolList, fantasyTeams, nbaTeams } = useMemo(() => {
     if (!data || !commonData) {
-      return { lookups: null, dates: [], byDate: {}, poolList: [] };
+      return {
+        lookups: null,
+        dates: [],
+        byDate: {},
+        poolList: [],
+        fantasyTeams: [],
+        nbaTeams: [],
+      };
     }
     const lkp = buildOwnershipLookups(data);
     const nightly = extractNightlyByDate(commonData, data, lkp);
+    const nbaSet = new Set();
     const pool = Object.values(lkp.playerById).map((p) => {
+      if (p.nbaTeam) nbaSet.add(p.nbaTeam);
       const sr = p.statRatingsSeason || {};
       const zVals = Z_CATS.map((c) =>
         typeof sr[c.espnId] === 'number' ? sr[c.espnId] : 0
@@ -98,7 +108,9 @@ function Players(props) {
         norm: normName(p.playerName),
         name: p.playerName,
         nbaTeam: p.nbaTeam,
+        posList: p.posList || [],
         positions: p.positions,
+        teamId: p.teamId || 0,
         owner: p.owner,
         teamName: p.teamName,
         isFA: p.isFA,
@@ -109,11 +121,16 @@ function Players(props) {
         player: p,
       };
     });
+    const teamsSorted = [...(data.teams || [])].sort(
+      (a, b) => (a.seed || a.teamId) - (b.seed || b.teamId)
+    );
     return {
       lookups: lkp,
       dates: nightly.dates,
       byDate: nightly.byDate,
       poolList: pool,
+      fantasyTeams: teamsSorted,
+      nbaTeams: Array.from(nbaSet).sort(),
     };
   }, [data, commonData]);
 
@@ -169,8 +186,8 @@ function Players(props) {
     if (viewParam === 'pool' || viewParam === 'nightly' || viewParam === 'proj') {
       setViewTab(viewParam);
     }
-    if (faParam === '1') setOnlyFA(true);
-    else if (faParam === '0') setOnlyFA(false);
+    if (faParam === '1') setTeamFilter('fa');
+    else if (faParam === '0') setTeamFilter('all');
 
     if (sortParam) {
       setNightSort({ key: sortParam, asc: dirParam === 'asc' });
@@ -193,18 +210,37 @@ function Players(props) {
     [activeDate, byDate]
   );
 
+  const matchesFilters = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (p) => {
+      if (teamFilter === 'fa' && !p.isFA) return false;
+      if (teamFilter === 'rostered' && p.isFA) return false;
+      if (teamFilter.startsWith('team:')) {
+        const targetId = Number(teamFilter.slice(5));
+        if (p.teamId !== targetId) return false;
+      } else if (teamFilter.startsWith('nba:')) {
+        const targetNba = teamFilter.slice(4);
+        if (p.nbaTeam !== targetNba) return false;
+      }
+      if (posFilter !== 'all') {
+        const list = p.posList || [];
+        if (!list.includes(posFilter)) return false;
+      }
+      if (q) {
+        const hit =
+          (p.name || '').toLowerCase().includes(q) ||
+          (p.owner || '').toLowerCase().includes(q) ||
+          (p.teamName || '').toLowerCase().includes(q) ||
+          (p.nbaTeam || '').toLowerCase().includes(q) ||
+          (p.positions || '').toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    };
+  }, [teamFilter, posFilter, search]);
+
   const filteredNightly = useMemo(() => {
-    let list = [...nightlyStats];
-    if (onlyFA) list = list.filter((p) => p.isFA);
-    if (search.trim()) {
-      const q = search.trim().toLowerCase();
-      list = list.filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          p.owner.toLowerCase().includes(q) ||
-          p.nbaTeam.toLowerCase().includes(q)
-      );
-    }
+    const list = nightlyStats.filter(matchesFilters);
     const { key, asc } = nightSort;
     list.sort((a, b) => {
       const va = a[key];
@@ -215,20 +251,10 @@ function Players(props) {
       return asc ? va - vb : vb - va;
     });
     return list;
-  }, [nightlyStats, onlyFA, search, nightSort]);
+  }, [nightlyStats, matchesFilters, nightSort]);
 
   const filteredPool = useMemo(() => {
-    let list = [...poolList];
-    if (onlyFA) list = list.filter((p) => p.isFA);
-    if (search.trim()) {
-      const q = search.trim().toLowerCase();
-      list = list.filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          p.owner.toLowerCase().includes(q) ||
-          p.nbaTeam.toLowerCase().includes(q)
-      );
-    }
+    const list = poolList.filter(matchesFilters);
     const { key, asc } = poolSort;
     list.sort((a, b) => {
       const va = typeof key === 'number' ? a.zVals[key] : a[key];
@@ -239,7 +265,7 @@ function Players(props) {
       return asc ? va - vb : vb - va;
     });
     return list;
-  }, [poolList, onlyFA, search, poolSort]);
+  }, [poolList, matchesFilters, poolSort]);
 
   const isScheduleProj = projMode === 'restWeek' || projMode === 'next7';
 
@@ -252,7 +278,8 @@ function Players(props) {
       last7: 'statsLast7',
     };
 
-    let list = poolList
+    const list = poolList
+      .filter(matchesFilters)
       .map((p) => {
         const base =
           projMode === 'restWeek' || projMode === 'next7'
@@ -281,16 +308,6 @@ function Players(props) {
       })
       .filter(Boolean);
 
-    if (onlyFA) list = list.filter((p) => p.isFA);
-    if (search.trim()) {
-      const q = search.trim().toLowerCase();
-      list = list.filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          p.owner.toLowerCase().includes(q) ||
-          p.nbaTeam.toLowerCase().includes(q)
-      );
-    }
     const { key, asc } = projSort;
     list.sort((a, b) => {
       const va =
@@ -307,7 +324,7 @@ function Players(props) {
       return asc ? va - vb : vb - va;
     });
     return list;
-  }, [poolList, onlyFA, search, projSort, projMode, teamGamesMap]);
+  }, [poolList, matchesFilters, projSort, projMode, teamGamesMap]);
 
   // Resolve currently selected player for Profile Card
   const activeProfile = useMemo(() => {
@@ -577,11 +594,45 @@ function Players(props) {
                   <ControlsGroup>
                     <select
                       className='zs-select'
-                      value={onlyFA ? 'fa' : 'all'}
-                      onChange={(e) => setOnlyFA(e.target.value === 'fa')}
+                      aria-label='Filter by team or status'
+                      value={teamFilter}
+                      onChange={(e) => setTeamFilter(e.target.value)}
                     >
                       <option value='all'>All Players</option>
                       <option value='fa'>Free Agents</option>
+                      <option value='rostered'>All Rostered</option>
+                      {fantasyTeams.length > 0 ? (
+                        <optgroup label='Fantasy Teams'>
+                          {fantasyTeams.map((t) => (
+                            <option key={t.teamId} value={`team:${t.teamId}`}>
+                              {t.firstName} — {t.fullTeamName}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ) : null}
+                      {nbaTeams.length > 0 ? (
+                        <optgroup label='NBA Teams'>
+                          {nbaTeams.map((abbr) => (
+                            <option key={abbr} value={`nba:${abbr}`}>
+                              {abbr}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ) : null}
+                    </select>
+
+                    <select
+                      className='zs-select'
+                      aria-label='Filter by position'
+                      value={posFilter}
+                      onChange={(e) => setPosFilter(e.target.value)}
+                    >
+                      <option value='all'>All Pos</option>
+                      <option value='PG'>PG</option>
+                      <option value='SG'>SG</option>
+                      <option value='SF'>SF</option>
+                      <option value='PF'>PF</option>
+                      <option value='C'>C</option>
                     </select>
 
                     {viewTab === 'nightly' && dates.length > 0 ? (

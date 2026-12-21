@@ -51,7 +51,7 @@ function App() {
   const [showLeagueModal, setShowLeagueModal] = useState(false);
   const [isDark, setIsDark] = useState(() => {
     const saved = localStorage.getItem('zutony_scores_theme');
-    return saved ? saved === 'dark' : true;
+    return saved ? saved === 'dark' : false;
   });
 
   useEffect(() => {

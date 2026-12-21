@@ -42,8 +42,8 @@ export function buildOwnershipLookups(leagueData) {
   const players = leagueData?.players || [];
 
   const teamById = Object.fromEntries(teams.map((t) => [t.teamId, t]));
-  const teamIdByPlayerId = Object.fromEntries(
-    rosters.map((r) => [String(r.playerId), r.teamId])
+  const rosterByPlayerId = Object.fromEntries(
+    rosters.map((r) => [String(r.playerId), r])
   );
 
   const playerById = {};
@@ -52,7 +52,8 @@ export function buildOwnershipLookups(leagueData) {
 
   players.forEach((p) => {
     const pid = String(p.playerId);
-    const tid = teamIdByPlayerId[pid] || 0;
+    const rosterEntry = rosterByPlayerId[pid];
+    const tid = rosterEntry?.teamId || 0;
     const team = tid ? teamById[tid] : null;
     const norm = normName(p.playerName);
     const ownerInfo = {
@@ -61,14 +62,20 @@ export function buildOwnershipLookups(leagueData) {
       teamName: team ? team.fullTeamName : 'Free Agent',
       isFA: !team,
     };
+    // Prefer Yahoo roster eligibleSlots when available; fallback to ESPN eligibleSlots for FAs
+    const rawSlots =
+      Array.isArray(rosterEntry?.eligibleSlots) && rosterEntry.eligibleSlots.length > 0
+        ? rosterEntry.eligibleSlots
+        : p.eligibleSlots || [];
+    const posList = Array.from(
+      new Set(rawSlots.map((s) => SLOT_ABBREV[s]).filter(Boolean))
+    );
     const enriched = {
       ...p,
       ...ownerInfo,
       nbaTeam: PRO_TEAM_ABBREV[p.proTeamId] || '',
-      positions: (p.eligibleSlots || [])
-        .map((s) => SLOT_ABBREV[s])
-        .filter(Boolean)
-        .join(','),
+      posList,
+      positions: posList.join(','),
     };
     playerById[pid] = enriched;
     if (norm) {
@@ -96,6 +103,11 @@ export function extractNightlyByDate(commonData, leagueData, lookups) {
 
     const matched = lookups.playerByNormName[norm];
     const fallbackTeam = entry.teamId ? lookups.teamById[entry.teamId] : null;
+    const teamId = matched
+      ? matched.teamId
+      : fallbackTeam
+      ? fallbackTeam.teamId
+      : 0;
     const owner = matched
       ? matched.owner
       : fallbackTeam
@@ -116,9 +128,12 @@ export function extractNightlyByDate(commonData, leagueData, lookups) {
       norm,
       name: entry.fullName,
       nbaTeam,
+      teamId,
       owner,
       teamName,
       isFA,
+      posList: matched?.posList || [],
+      positions: matched?.positions || '',
       fg: `${Math.round(entry.fgMade || 0)}/${Math.round(entry.fgAtt || 0)}`,
       ft: `${Math.round(entry.ftMade || 0)}/${Math.round(entry.ftAtt || 0)}`,
       mins: Math.round(entry.mins || 0),
