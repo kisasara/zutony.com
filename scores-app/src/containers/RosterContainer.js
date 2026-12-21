@@ -1,21 +1,30 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import styled from 'styled-components';
 
 import TooltipHeader from '../components/TooltipHeader';
-import MultiSelectCheckbox from '../components/MultiSelectCheckbox';
 import { categoryDetails } from '../utils/categoryUtils';
 import { getStdRange } from '../utils/arrayMath';
 import RosterTable from '../tables/RosterTable';
 
 function RosterContainer(props) {
   const teams = props.leagueData.teams;
-
-  const initTeamId =
-    parseInt(localStorage.getItem('teamId')) || teams[0].teamId;
+  const displayList = props.selectedTeamIds || [teams[0].teamId];
+  const onToggleTeam = props.onToggleTeam;
 
   const [period, setPeriod] = useState('Season');
   const [statType, setStatType] = useState('statRatings');
-  const [displayList, setDisplayList] = useState([initTeamId]);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef(null);
+
+  useEffect(() => {
+    const onDocClick = (e) => {
+      if (menuRef.current && !menuRef.current.contains(e.target)) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
 
   const players = props.leagueData.players;
   const rosters = props.leagueData.rosters;
@@ -23,36 +32,19 @@ function RosterContainer(props) {
   const scoringType = props.leagueData.settings[0].scoringType;
 
   const periodArray = ['Last7', 'Last15', 'Last30', 'Season'];
-  const statTypeArray = ['statRatings', 'stats'];
   const ratingsKey = `${statType}${period}`;
-
   const catsExclude = ['mins', 'fpts'];
-
-  const teamOptions = teams.map((team) => {
-    return {
-      value: team.teamId,
-      label: team.fullTeamName,
-    };
-  });
-  teamOptions.push({
-    value: 0,
-    label: 'All Rostered Players',
-  });
 
   let catsList = categoryDetails.filter(
     (cat) => catIds.includes(cat.espnId) && !catsExclude.includes(cat.name)
   );
-
   if (statType === 'statRatings') {
     catsList = catsList.filter((cat) => cat.name !== 'mins');
-    catsList.push(categoryDetails.filter((cat) => cat.name === 'all')[0]);
+    catsList.push(categoryDetails.find((cat) => cat.name === 'all'));
   }
 
   const data = rosters.map((r) => {
-    const player = players.filter(
-      (player) => player.playerId === r.playerId
-    )[0];
-
+    const player = players.find((p) => p.playerId === r.playerId);
     const catsData = {};
     catsList.forEach((cat) => {
       catsData[cat.name] = player?.[ratingsKey]?.[cat.espnId];
@@ -60,88 +52,108 @@ function RosterContainer(props) {
     const catValues = Object.values(catsData).filter(
       (d) => typeof d === 'number'
     );
-    const all = catValues.length > 0 ? catValues.reduce((a, b) => a + b) : null;
+    const all =
+      catValues.length > 0 ? catValues.reduce((a, b) => a + b, 0) : null;
 
     return {
       teamId: r.teamId,
-      playerName: player?.playerName,
+      playerName: player?.playerName || '',
       ranking: player?.[`totalRanking${period}`],
       ...catsData,
-      all: all,
+      all,
     };
   });
 
   const catColorRange = {};
   catsList.forEach((cat) => {
-    const allValues = data.map((d) => d[cat.name]);
-
-    catColorRange[cat.name] = getStdRange(allValues, 1.5);
+    catColorRange[cat.name] = getStdRange(
+      data.map((d) => d[cat.name]),
+      1.5
+    );
   });
 
-  const handleTeamChange = (e) => {
-    const selectedTeamIds = e.map((o) => o.value);
-    const lastSelected = selectedTeamIds.slice(-1)[0];
+  const rosterInfo =
+    'Stats and z-score ratings for all rostered players. Use the team picker or click rows in Team Power Rankings above to compare multiple teams side-by-side.';
 
-    const teamIds = selectedTeamIds.filter((v) => v !== 0);
-
-    if (lastSelected === 0) {
-      setDisplayList([0]);
-    } else {
-      setDisplayList(teamIds);
-    }
-  };
-
-  const handleStatTypeChange = (e) => {
-    setStatType(e.target.value);
-  };
-
-  const handlePeriodChange = (e) => {
-    setPeriod(e.target.value);
-  };
-
-  const rosterInfo = `Stats and ratings for all rostered players for the
-    given period ranges. Ratings sourced from ESPN for both ESPN and Yahoo
-    leagues.
-  `;
+  const isAll = displayList.includes(0);
 
   return (
-    <Container>
-      <TooltipHeader title='Rosters' info={rosterInfo} />
-      <FormContainer>
-        <MultiSelectCheckbox
-          options={teamOptions}
-          handleChange={handleTeamChange}
-        />
-        <DropDown value={statType} onChange={handleStatTypeChange}>
-          {statTypeArray.map((o) => {
-            return (
-              <option value={o} key={o}>
-                {o.includes('Ratings') ? 'Ratings' : 'Stats'}
-              </option>
-            );
-          })}
-        </DropDown>
-        <DropDown value={period} onChange={handlePeriodChange}>
-          {periodArray.map((o) => {
-            return (
+    <Section>
+      <HeaderPanel className='zs-panel'>
+        <TooltipHeader title='Rosters' info={rosterInfo} inline />
+        <Controls>
+          <DropdownWrap ref={menuRef}>
+            <button
+              type='button'
+              className='zs-btn'
+              onClick={() => setMenuOpen((o) => !o)}
+            >
+              {isAll
+                ? 'All Rostered Players ▾'
+                : `Teams (${displayList.length} selected) ▾`}
+            </button>
+            {menuOpen ? (
+              <Menu>
+                <MenuItem>
+                  <input
+                    type='checkbox'
+                    checked={isAll}
+                    onChange={() => onToggleTeam(0)}
+                  />
+                  <span>All Rostered Players</span>
+                </MenuItem>
+                <MenuDivider />
+                {teams.map((t) => (
+                  <MenuItem key={t.teamId}>
+                    <input
+                      type='checkbox'
+                      checked={!isAll && displayList.includes(t.teamId)}
+                      onChange={() => onToggleTeam(t.teamId)}
+                    />
+                    <span>
+                      {t.fullTeamName} ({t.firstName})
+                    </span>
+                  </MenuItem>
+                ))}
+              </Menu>
+            ) : null}
+          </DropdownWrap>
+
+          <select
+            className='zs-select'
+            value={statType}
+            onChange={(e) => setStatType(e.target.value)}
+          >
+            <option value='statRatings'>Ratings (Z-Score)</option>
+            <option value='stats'>Stats (Per Game)</option>
+          </select>
+
+          <select
+            className='zs-select'
+            value={period}
+            onChange={(e) => setPeriod(e.target.value)}
+          >
+            {periodArray.map((o) => (
               <option value={o} key={o}>
                 {o.replace(/[^0-9](?=[0-9])/g, '$& ')}
               </option>
-            );
-          })}
-        </DropDown>
-      </FormContainer>
-      <TablesList>
-        {displayList.map((teamId) => {
+            ))}
+          </select>
+        </Controls>
+      </HeaderPanel>
+
+      <RostersGrid $multi={displayList.length > 1}>
+        {displayList.map((tid) => {
+          const team = teams.find((t) => t.teamId === tid);
           return (
             <RosterTable
-              key={teamId}
+              key={tid}
               fullTeamName={
-                teams.filter((t) => t.teamId === teamId)?.[0]?.fullTeamName
+                tid === 0 ? 'All Rostered Players' : team?.fullTeamName || ''
               }
-              data={
-                teamId !== 0 ? data.filter((p) => p.teamId === teamId) : data
-              }
+              managerName={tid === 0 ? '' : team?.firstName || ''}
+              single={displayList.length === 1}
+              data={tid !== 0 ? data.filter((p) => p.teamId === tid) : data}
               cats={catsList}
               catColorRange={catColorRange}
               statType={statType}
@@ -149,39 +161,91 @@ function RosterContainer(props) {
             />
           );
         })}
-      </TablesList>
-    </Container>
+      </RostersGrid>
+    </Section>
   );
 }
 
-const Container = styled.div`
+const Section = styled.section`
   display: flex;
   flex-direction: column;
-  padding: 0.5rem 0;
+  gap: 12px;
 `;
 
-const FormContainer = styled.div`
+const HeaderPanel = styled.div`
   display: flex;
-  flex-direction: row;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+`;
 
-  margin: 0 auto;
+const Controls = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+`;
 
-  > * {
-    margin: 0.25rem 2px;
+const DropdownWrap = styled.div`
+  position: relative;
+`;
+
+const Menu = styled.div`
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 45;
+  width: 255px;
+  max-height: 290px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
+  padding: 6px;
+`;
+
+const MenuItem = styled.label`
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+
+  &:hover {
+    background: var(--row-hover);
+  }
+
+  input {
+    margin: 0;
+    accent-color: var(--accent);
+  }
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 `;
 
-const DropDown = styled.select``;
+const MenuDivider = styled.div`
+  height: 1px;
+  background: var(--border);
+  margin: 4px 0;
+`;
 
-const TablesList = styled.div`
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  justify-content: space-evenly;
+const RostersGrid = styled.div`
+  display: grid;
+  grid-template-columns: ${(props) =>
+    props.$multi ? 'repeat(2, minmax(0, 1fr))' : '1fr'};
+  gap: 14px;
 
-  max-width: 100%;
-  padding: 0.25rem 0;
+  @media (max-width: 1023px) {
+    grid-template-columns: 1fr;
+  }
 `;
 
 export default RosterContainer;

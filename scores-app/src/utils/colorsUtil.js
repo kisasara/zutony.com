@@ -1,20 +1,18 @@
 /**
- * Returns a HSL color string for use in CSS with 100% Saturation and
- * 50% Lightness. Start-end of 10-110 for red > yellow > green
- * @param {*} percent
- * @param {*} start
- * @param {*} end
+ * Returns a mid-vibrancy HSL color string (81% saturation, 67% lightness)
+ * ranging from crimson (10) -> gold (62) -> emerald (115) for readable
+ * high-contrast black ink across both dark and light mode tables.
  */
 export const getHSLColor = (val, start, end, inverse) => {
-  if (val == null) {
+  if (val == null || Number.isNaN(val)) {
     return null;
   }
 
   const hueA = 10;
-  const hueB = 110;
+  const hueB = 115;
 
   if (start === end) {
-    return `hsl(60, 100%, 50%)`;
+    return `hsl(58, 81%, 67%)`;
   }
 
   val = Math.min(val, end);
@@ -26,6 +24,10 @@ export const getHSLColor = (val, start, end, inverse) => {
     mappedVal = hueA + hueB - mappedVal;
   }
 
-  // Return a CSS HSL string
-  return `hsl(${mappedVal}, 100%, 50%)`;
+  return `hsl(${Math.round(mappedVal)}, 81%, 67%)`;
 };
+
+export const WIN_BG = 'hsl(122, 74%, 64%)';
+export const LOSS_BG = 'hsl(358, 82%, 72%)';
+export const TIE_BG = 'hsl(50, 90%, 68%)';
+export const NEUT_BG = 'var(--dt-neut-bg)';

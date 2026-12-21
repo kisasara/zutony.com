@@ -1,4 +1,4 @@
-import React, { useContext } from 'react';
+import React, { useContext, useState } from 'react';
 import { useQueryClient, useIsFetching } from 'react-query';
 import styled from 'styled-components';
 
@@ -17,11 +17,27 @@ function Teams(props) {
 
   const isDataLoaded = data !== undefined && data !== null;
   const isFetching = useIsFetching() > 0;
-
   const isLoading = !isDataLoaded || isFetching;
 
   const isMissingRosterData = isLoading ? null : data.rosters.length === 0;
   const isMissingPlayerData = isLoading ? null : data.players.length === 0;
+
+  const initTeamId =
+    parseInt(localStorage.getItem('teamId'), 10) ||
+    data?.teams?.[0]?.teamId ||
+    1;
+  const [selectedTeamIds, setSelectedTeamIds] = useState([initTeamId]);
+
+  const toggleTeamId = (tid) => {
+    setSelectedTeamIds((prev) => {
+      if (tid === 0) return [0];
+      const cleaned = prev.filter((id) => id !== 0);
+      if (cleaned.includes(tid)) {
+        return cleaned.length > 1 ? cleaned.filter((id) => id !== tid) : cleaned;
+      }
+      return [...cleaned, tid];
+    });
+  };
 
   const errorMsg = isMissingRosterData
     ? 'No roster data available for this league'
@@ -34,38 +50,37 @@ function Teams(props) {
       {isLoading ? (
         <LoadingIcon />
       ) : isMissingRosterData || isMissingPlayerData ? (
-        <MissingDataContainer>{errorMsg}</MissingDataContainer>
+        <Missing>{errorMsg}</Missing>
       ) : (
-        <Container maxWidth={props.maxWidth}>
-          <TeamRankingsContainer leagueData={data} />
-          <RosterContainer leagueData={data} />
-        </Container>
+        <Stack>
+          <TeamRankingsContainer
+            leagueData={data}
+            selectedTeamIds={selectedTeamIds}
+            onToggleTeam={toggleTeamId}
+          />
+          <RosterContainer
+            leagueData={data}
+            selectedTeamIds={selectedTeamIds}
+            onToggleTeam={toggleTeamId}
+          />
+        </Stack>
       )}
     </Layout>
   );
 }
 
-const Container = styled.div`
+const Stack = styled.div`
   display: flex;
   flex-direction: column;
+  gap: 16px;
   width: 100%;
-  max-width: ${(props) => props.maxWidth}px;
-  margin: 0 auto;
-
-  @media (max-width: 768px) {
-    flex-direction: column;
-  }
 `;
 
-const MissingDataContainer = styled.div`
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  width: 100%;
-
-  font-size: 36px;
+const Missing = styled.div`
+  padding: 48px 16px;
+  text-align: center;
+  font-size: 18px;
+  color: var(--muted);
 `;
 
 export default Teams;

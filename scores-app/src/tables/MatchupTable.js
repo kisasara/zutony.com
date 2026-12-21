@@ -1,274 +1,184 @@
 import React from 'react';
-import { useTable } from 'react-table';
-import styled from 'styled-components';
 
-import { isHomeTeamWinner } from '../utils/matchupUtils';
-import { getCatInverse } from '../utils/categoryUtils';
-import { getHSLColor } from '../utils/colorsUtil';
+import { calculateMatchup, isHomeTeamWinner } from '../utils/matchupUtils';
+import {
+  getHSLColor,
+  WIN_BG,
+  LOSS_BG,
+  TIE_BG,
+  NEUT_BG,
+} from '../utils/colorsUtil';
 
-function MatchupTable(props) {
-  const cats = props.cats;
-
-  const filler = [{ type: 'filler' }];
-  const data = [].concat([props.home], props.away, filler, props.stats);
-
-  const numTeams = props.away.length + 1;
-
-  const columns = React.useMemo(() => {
-    const teamHeaders = [
-      {
-        Header: 'Team',
-        accessor: 'fullTeamName',
-
-        Cell: (props) => {
-          const val = props.value;
-          const isFirstRow = props.cell.row.index === 0;
-          const isAwayTeam = props.row.index < numTeams && !isFirstRow;
-          const isProbability = props.row.original.type === 'prob';
-
-          const homeData = props.rows[0].original;
-          const awayData = props.row.original;
-          const prob = props.row.original.firstName;
-
-          const isWinner = isHomeTeamWinner(homeData, awayData, cats);
-
-          let color = 'black';
-          color = isFirstRow ? 'gainsboro' : color;
-          color = isAwayTeam ? (isWinner ? 'limegreen' : 'salmon') : color;
-          color = isProbability ? (prob >= 50 ? 'limegreen' : 'salmon') : color;
-
-          return (
-            <div style={{ background: color }}>
-              <p>{typeof val === 'string' ? val.substring(0, 20) : ''}</p>
-            </div>
-          );
-        },
-      },
-      {
-        Header: 'Name',
-        accessor: 'firstName',
-
-        Cell: (props) => {
-          const val = props.value;
-          const isAwayTeam = props.row.index < numTeams;
-          const isProbability = props.row.original.type === 'prob';
-
-          let color = 'black';
-          color = isAwayTeam ? 'gainsboro' : color;
-          color = isProbability ? getHSLColor(val, 0, 100) : color;
-
-          return (
-            <div style={{ background: color }}>
-              <p>{typeof val === 'string' ? val.substring(0, 8) : ''}</p>
-            </div>
-          );
-        },
-      },
-    ];
-    const catHeaders = cats.map((cat) => {
-      return {
-        Header: cat.display,
-        accessor: cat.name,
-
-        Cell: (props) => {
-          const val = props.value;
-
-          const catId = props.cell.column.id;
-          const isFirstRow = props.cell.row.index === 0;
-          const isSeparator = props.row.original.type === 'filler';
-          const firstRowVal = props.rows[0].original[catId];
-
-          const inverse = getCatInverse(catId);
-          const isTied = val === firstRowVal;
-          const isWinner = inverse ? val > firstRowVal : val < firstRowVal;
-
-          let color;
-          color = isTied ? 'yellow' : isWinner ? 'limegreen' : 'salmon';
-          color = isFirstRow ? 'gainsboro' : color;
-          color = isSeparator ? 'black' : color;
-
-          if (props.row.original.type === 'prob') {
-            color = getHSLColor(val, 0, 100);
-          }
-
-          const digits = props.row.index < numTeams ? cat.digits : 0;
-
-          return (
-            <div style={{ background: color }}>
-              <p>{typeof val == 'number' ? val.toFixed(digits) : ''}</p>
-            </div>
-          );
-        },
-      };
-    });
-
-    return teamHeaders.concat(catHeaders);
-    // eslint-disable-next-line
-  }, [props]);
-
-  const tableInstance = useTable({ columns, data });
-
-  const { getTableProps, getTableBodyProps, headerGroups, rows, prepareRow } =
-    tableInstance;
-
-  return (
-    <Container>
-      <Title>
-        {props.home.fullTeamName} - Week {props.home.week}
-      </Title>
-      <TableContainer>
-        <Table {...getTableProps()}>
-          <thead>
-            {
-              // Loop over the header rows
-              headerGroups.map((headerGroup) => (
-                // Apply the header row props
-                <tr {...headerGroup.getHeaderGroupProps()}>
-                  {
-                    // Loop over the headers in each row
-                    headerGroup.headers.map((column) => (
-                      // Apply the header cell props
-                      <th {...column.getHeaderProps()}>
-                        {
-                          // Render the header
-                          column.render('Header')
-                        }
-                      </th>
-                    ))
-                  }
-                </tr>
-              ))
-            }
-          </thead>
-          {/* Apply the table body props */}
-          <tbody {...getTableBodyProps()}>
-            {
-              // Loop over the table rows
-              rows.map((row) => {
-                // Conditional borders for matching matchup
-                const isMatchup = props.home.awayId === row.original.teamId;
-                const isSeparator = row.original.type === 'filler';
-
-                let rowStyle;
-                let cellStyle;
-
-                if (isMatchup) {
-                  rowStyle = {
-                    background: 'gainsboro',
-                    border: '3px dashed blue',
-                  };
-                }
-                if (isSeparator) {
-                  cellStyle = {
-                    height: '20px',
-                    borderLeft: '0',
-                    borderRight: '0',
-                  };
-                }
-
-                // Prepare the row for display
-                prepareRow(row);
-                return (
-                  // Apply the row props
-                  <tr {...row.getRowProps()} style={rowStyle}>
-                    {
-                      // Loop over the rows cells
-                      row.cells.map((cell) => {
-                        return (
-                          <td {...cell.getCellProps()} style={cellStyle}>
-                            {cell.render('Cell')}
-                          </td>
-                        );
-                      })
-                    }
-                  </tr>
-                );
-              })
-            }
-          </tbody>
-        </Table>
-      </TableContainer>
-    </Container>
-  );
+function fmtCatVal(val, cat, isProb) {
+  if (typeof val !== 'number' || Number.isNaN(val)) return '';
+  if (isProb) return val.toFixed(0);
+  const digits = cat.digits === 4 ? 3 : cat.digits || 0;
+  let text = val.toFixed(digits);
+  if (digits === 3 && text.startsWith('0.')) text = text.slice(1);
+  return text;
 }
 
-const Container = styled.div`
-  display: flex;
-  flex-direction: column;
+function MatchupTable({ cats, home, away, stats }) {
+  const schedOpp = away.find((r) => r.teamId === home.awayId);
+  const schedRes = schedOpp ? calculateMatchup(home, schedOpp, cats) : null;
+  const beatCount = away.filter((a) => isHomeTeamWinner(home, a, cats)).length;
+  const probRow = stats && stats[0] ? stats[0] : null;
+  const probOverall = probRow ? Number(probRow.firstName) : null;
 
-  max-width: 100%;
-  margin: 0.25rem 0;
-`;
+  return (
+    <div className='zs-card'>
+      <div className='zs-card-head'>
+        <span className='zs-card-title'>
+          {home.fullTeamName} — Week {home.week}
+        </span>
+        {schedOpp && schedRes ? (
+          <span className='num subtext' style={{ fontSize: 12 }}>
+            vs{' '}
+            <span style={{ color: 'var(--text)' }}>
+              {schedOpp.fullTeamName}
+            </span>{' '}
+            (
+            <span style={{ color: 'var(--accent-text)', fontWeight: 600 }}>
+              {schedRes.homeWins}–{schedRes.awayWins}
+            </span>
+            ) · Beats {beatCount}/{away.length}
+          </span>
+        ) : null}
+      </div>
 
-const Title = styled.h3`
-  text-align: center;
-  font-weight: normal;
-`;
+      <div className='zs-tbl-frame-inner'>
+        <table className='zs-dt'>
+          <thead>
+            <tr>
+              <th className='l'>Team</th>
+              <th className='l'>Name</th>
+              {cats.map((c) => (
+                <th key={c.name}>{c.display}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {/* Row 0: Focus Team */}
+            <tr>
+              <td
+                className='l'
+                style={{
+                  background: NEUT_BG,
+                  maxWidth: 128,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+                title={home.fullTeamName}
+              >
+                {(home.fullTeamName || '').substring(0, 22)}
+              </td>
+              <td className='l' style={{ background: NEUT_BG }}>
+                {(home.firstName || '').substring(0, 10)}
+              </td>
+              {cats.map((c) => (
+                <td key={c.name} style={{ background: NEUT_BG }}>
+                  {fmtCatVal(home[c.name], c, false)}
+                </td>
+              ))}
+            </tr>
 
-const TableContainer = styled.div`
-  display: flex;
-  flex-direction: column;
+            {/* Opponent Rows */}
+            {away.map((opp) => {
+              const isMatchup = home.awayId === opp.teamId;
+              const res = calculateMatchup(home, opp, cats);
+              const teamBg =
+                res.homeWins === res.awayWins
+                  ? TIE_BG
+                  : isHomeTeamWinner(home, opp, cats)
+                  ? WIN_BG
+                  : LOSS_BG;
 
-  max-width: 100%;
-  padding: 0;
-  margin: 0;
-  overflow: auto;
-`;
+              return (
+                <tr key={opp.teamId} className={isMatchup ? 'sched' : ''}>
+                  <td
+                    className='l'
+                    style={{
+                      background: teamBg,
+                      maxWidth: 128,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                    title={opp.fullTeamName}
+                  >
+                    {(opp.fullTeamName || '').substring(0, 22)}
+                  </td>
+                  <td className='l' style={{ background: NEUT_BG }}>
+                    {(opp.firstName || '').substring(0, 10)}
+                  </td>
+                  {cats.map((c) => {
+                    const hv = home[c.name];
+                    const av = opp[c.name];
+                    const bg =
+                      hv === av
+                        ? TIE_BG
+                        : (c.inverse ? av > hv : av < hv)
+                        ? WIN_BG
+                        : LOSS_BG;
+                    return (
+                      <td key={c.name} style={{ background: bg }}>
+                        {fmtCatVal(av, c, false)}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
 
-const Table = styled.table`
-  font-family: Arial;
-  font-size: 12px;
-  text-align: center;
-  white-space: nowrap;
-  color: black;
-  background: black;
-
-  width: 100%;
-  padding: 0;
-  border-collapse: collapse;
-  border-spacing: 0;
-  border: 1px solid white;
-
-  th {
-    background: silver;
-    color: black;
-    padding: 0.25rem;
-
-    :last-child {
-      border-right: 0;
-    }
-  }
-
-  tr {
-    :last-child {
-      padding: 0;
-      border-bottom: 0;
-    }
-  }
-
-  th,
-  td {
-    margin: 0;
-    border-bottom: 1px solid white;
-    border-right: 1px solid white;
-
-    :last-child {
-      border-right: 0;
-    }
-  }
-
-  td {
-    padding: 0;
-    margin: 0;
-
-    div {
-      padding: 0.25rem;
-
-      p {
-        max-height: 14px;
-      }
-    }
-  }
-`;
+            {/* Separator + Initial Win % */}
+            {probRow ? (
+              <>
+                <tr>
+                  <td
+                    colSpan={cats.length + 2}
+                    style={{
+                      height: 7,
+                      padding: 0,
+                      background: 'var(--dt-sep-bg)',
+                      border: 0,
+                    }}
+                  />
+                </tr>
+                <tr>
+                  <td
+                    className='l'
+                    style={{
+                      background: probOverall >= 50 ? WIN_BG : LOSS_BG,
+                    }}
+                  >
+                    Initial Win %
+                  </td>
+                  <td
+                    style={{
+                      background:
+                        getHSLColor(probOverall, 0, 100) || NEUT_BG,
+                    }}
+                  >
+                    {probRow.firstName}
+                  </td>
+                  {cats.map((c) => (
+                    <td
+                      key={c.name}
+                      style={{
+                        background:
+                          getHSLColor(probRow[c.name], 0, 100) || NEUT_BG,
+                      }}
+                    >
+                      {fmtCatVal(probRow[c.name], c, true)}
+                    </td>
+                  ))}
+                </tr>
+              </>
+            ) : null}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
 
 export default MatchupTable;

@@ -1,324 +1,324 @@
 import React from 'react';
-import { useTable } from 'react-table';
 import styled from 'styled-components';
 
 import { calculateMatchup, isHomeTeamWinner } from '../utils/matchupUtils';
-import { getHSLColor } from '../utils/colorsUtil';
+import {
+  getHSLColor,
+  WIN_BG,
+  LOSS_BG,
+  TIE_BG,
+  NEUT_BG,
+} from '../utils/colorsUtil';
 
-function BoxScoreTable(props) {
-  const {
-    cats,
-    colorRanges,
-    home,
-    away,
-    diff,
-    homeProj,
-    awayProj,
-    diffProj,
-    homePlayers,
-    awayPlayers,
-    checkedGames,
-    handleGameChange,
-  } = props;
+function fmtVal(val, cat, isPlayer) {
+  if (typeof val !== 'number' || Number.isNaN(val)) return '';
+  const digits = isPlayer
+    ? Math.max(1, cat.digits === 4 ? 3 : cat.digits)
+    : cat.digits === 4
+    ? 3
+    : cat.digits;
+  let out = val.toFixed(digits);
+  if (digits === 3 && out.startsWith('0.')) out = out.slice(1);
+  return out;
+}
 
-  const filler = [{ type: 'filler' }];
+function fmtDiff(val, cat) {
+  if (typeof val !== 'number' || Number.isNaN(val)) return '';
+  const digits = cat.digits === 4 ? 3 : cat.digits;
+  const prefix = val > 0 ? '+' : '';
+  return prefix + val.toFixed(digits);
+}
 
-  const data = [].concat(
-    home,
-    away,
-    diff,
-    filler,
-    homeProj,
-    awayProj,
-    diffProj,
-    filler,
-    homePlayers,
-    filler,
-    awayPlayers
+function BoxScoreTable({
+  cats,
+  colorRanges,
+  home,
+  away,
+  diff,
+  homeProj,
+  awayProj,
+  diffProj,
+  homePlayers,
+  awayPlayers,
+  checkedGames,
+  handleGameChange,
+  handleSetAllGames,
+}) {
+  const curRes = calculateMatchup(home, away, cats);
+  const projRes = calculateMatchup(homeProj, awayProj, cats);
+  const curHomeWon = isHomeTeamWinner(home, away, cats);
+  const projHomeWon = isHomeTeamWinner(homeProj, awayProj, cats);
+
+  const renderTeamRow = (row, opp, tag) => (
+    <tr>
+      <td className='l' style={{ background: NEUT_BG }}>
+        {row.name}
+        {tag ? (
+          <span style={{ color: '#475569', fontSize: 11, marginLeft: 4 }}>
+            {tag}
+          </span>
+        ) : null}
+      </td>
+      <td style={{ background: NEUT_BG }}>{row.mgr || ''}</td>
+      {cats.map((cat) => {
+        const v = row[cat.name];
+        const ov = opp[cat.name];
+        if (cat.colorless || cat.isDisplayOnly || typeof v !== 'number') {
+          return (
+            <td key={cat.name} style={{ background: NEUT_BG }}>
+              {fmtVal(v, cat, false)}
+            </td>
+          );
+        }
+        const bg =
+          v === ov
+            ? TIE_BG
+            : (cat.inverse ? v < ov : v > ov)
+            ? WIN_BG
+            : LOSS_BG;
+        return (
+          <td key={cat.name} style={{ background: bg }}>
+            {fmtVal(v, cat, false)}
+          </td>
+        );
+      })}
+    </tr>
   );
 
-  const columns = React.useMemo(() => {
-    const teamHeaders = [
-      {
-        Header: 'Team/Player',
-        accessor: 'name',
-
-        Cell: (props) => {
-          const val = props.value;
-          const type = props.row.original.type;
-
-          const isSeparator = type === 'filler';
-          const isDiff = type === 'diff' || type === 'diffProj';
-
-          let isWinner;
-          if (isDiff) {
-            if (type === 'diff') {
-              isWinner = isHomeTeamWinner(home, away, cats);
-            } else if (type === 'diffProj') {
-              isWinner = isHomeTeamWinner(homeProj, awayProj, cats);
-            }
-          }
-
-          let color = 'gainsboro';
-          color = isDiff ? (isWinner ? 'limegreen' : 'salmon') : color;
-          color = isSeparator ? 'black' : color;
-
+  const renderDiffRow = (row, scoreText, won, rangeMap) => (
+    <tr>
+      <td className='l' style={{ background: won ? WIN_BG : LOSS_BG }}>
+        {row.name}
+      </td>
+      <td style={{ background: NEUT_BG, fontWeight: 600 }}>{scoreText}</td>
+      {cats.map((cat) => {
+        const v = row[cat.name];
+        if (cat.colorless || cat.isDisplayOnly || typeof v !== 'number') {
           return (
-            <div style={{ background: color }}>
-              <p>{typeof val === 'string' ? val.substring(0, 20) : ''}</p>
-            </div>
+            <td key={cat.name} style={{ background: NEUT_BG }}>
+              {fmtDiff(v, cat)}
+            </td>
           );
-        },
-      },
-      {
-        Header: 'Games',
-        accessor: 'gamesStatus',
+        }
+        const r = rangeMap[cat.name];
+        const bg = getHSLColor(v, r[0], r[1], cat.inverse) || NEUT_BG;
+        return (
+          <td key={cat.name} style={{ background: bg }}>
+            {fmtDiff(v, cat)}
+          </td>
+        );
+      })}
+    </tr>
+  );
 
-        Cell: (props) => {
-          const playerId = props.row.original.playerId;
-          const val = checkedGames[playerId] || [];
-          const type = props.row.original.type;
-
-          const isSeparator = props.row.original.type === 'filler';
-          const isDiff = type === 'diff' || type === 'diffProj';
-
-          let matchupResult;
-          let matchupText;
-          if (isDiff) {
-            if (type === 'diff') {
-              matchupResult = calculateMatchup(home, away, cats);
-            } else if (type === 'diffProj') {
-              matchupResult = calculateMatchup(homeProj, awayProj, cats);
-            }
-            matchupText = `${matchupResult.homeWins}-${matchupResult.awayWins}`;
-          }
-
-          let color = 'gainsboro';
-          color = isSeparator ? 'black' : color;
-
-          return (
-            <div style={{ background: color, padding: '2px' }}>
-              <p>{matchupText}</p>
-              {val.map((v, i) => {
+  const renderRosterCard = (teamRow, plist) => {
+    const remGames = plist.reduce((s, p) => s + (p.gamesLeft || 0), 0);
+    return (
+      <div className='zs-card zs-fit-desktop'>
+        <div className='zs-card-head'>
+          <span className='zs-card-title'>
+            {teamRow.name}{' '}
+            {teamRow.mgr ? (
+              <span className='subtext' style={{ fontWeight: 400, fontSize: 12 }}>
+                ({teamRow.mgr})
+              </span>
+            ) : null}
+          </span>
+          <RosterActions className='num'>
+            <span className='subtext'>{remGames} rem games</span>
+            <button
+              type='button'
+              className='zs-btn'
+              style={{ padding: '2px 7px' }}
+              onClick={() => handleSetAllGames(teamRow.teamId, 1)}
+            >
+              All
+            </button>
+            <button
+              type='button'
+              className='zs-btn'
+              style={{ padding: '2px 7px' }}
+              onClick={() => handleSetAllGames(teamRow.teamId, 0)}
+            >
+              None
+            </button>
+          </RosterActions>
+        </div>
+        <div className='zs-tbl-frame-inner'>
+          <table className='zs-dt'>
+            <thead>
+              <tr>
+                <th className='l'>Player</th>
+                <th>Games</th>
+                {cats.map((c) => (
+                  <th key={c.name}>{c.display}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {plist.map((p) => {
+                const games = checkedGames[p.playerId] || p.gameStatus || [];
                 return (
-                  <input
-                    key={i}
-                    type='checkbox'
-                    checked={v > 0}
-                    disabled={v === 2}
-                    onChange={(e) => handleGameChange(e, playerId, i)}
-                    style={{
-                      visibility: v !== null ? 'visible' : 'hidden',
-                      height: '13px',
-                      width: '13px',
-                      marginLeft: '1px',
-                    }}
-                  />
-                );
-              })}
-            </div>
-          );
-        },
-      },
-    ];
-    const catHeaders = cats.map((cat) => {
-      return {
-        Header: cat.display,
-        accessor: cat.name,
-
-        Cell: (props) => {
-          const val = props.value;
-          const type = props.row.original.type;
-
-          const isPlayer = type === 'player';
-          const isSeparator = type === 'filler';
-
-          let color = 'gainsboro';
-
-          if (!isSeparator && val !== null) {
-            const range = colorRanges[type][cat.name];
-            color = getHSLColor(val, range[0], range[1], cat.inverse);
-          }
-
-          color = cat.colorless ? 'gainsboro' : color;
-          color = isSeparator ? 'black' : color;
-
-          const digits = isPlayer ? Math.max(1, cat.digits) : cat.digits;
-
-          return (
-            <div style={{ background: color }}>
-              <p>{typeof val == 'number' ? val.toFixed(digits) : ''}</p>
-            </div>
-          );
-        },
-      };
-    });
-
-    return teamHeaders.concat(catHeaders);
-    // eslint-disable-next-line
-  }, [props]);
-
-  const tableInstance = useTable({ columns, data });
-
-  const { getTableProps, getTableBodyProps, headerGroups, rows, prepareRow } =
-    tableInstance;
-
-  return (
-    <Container>
-      <Title>
-        {props.home.name} - Week {props.home.week}
-      </Title>
-      <TableContainer>
-        <Table {...getTableProps()}>
-          <thead>
-            {
-              // Loop over the header rows
-              headerGroups.map((headerGroup) => (
-                // Apply the header row props
-                <tr {...headerGroup.getHeaderGroupProps()}>
-                  {
-                    // Loop over the headers in each row
-                    headerGroup.headers.map((column) => (
-                      // Apply the header cell props
-                      <th {...column.getHeaderProps()}>
-                        {
-                          // Render the header
-                          column.render('Header')
-                        }
-                      </th>
-                    ))
-                  }
-                </tr>
-              ))
-            }
-          </thead>
-          {/* Apply the table body props */}
-          <tbody {...getTableBodyProps()}>
-            {
-              // Loop over the table rows
-              rows.map((row) => {
-                // Conditional borders for matching matchup
-                const isSeparator = row.original.type === 'filler';
-
-                let rowStyle;
-                let cellStyle;
-
-                rowStyle = {
-                  background: 'gainsboro',
-                };
-
-                if (isSeparator) {
-                  cellStyle = {
-                    height: '20px',
-                    background: 'black',
-                    borderLeft: '0',
-                    borderRight: '0',
-                  };
-                }
-
-                // Prepare the row for display
-                prepareRow(row);
-                return (
-                  // Apply the row props
-                  <tr {...row.getRowProps()} style={rowStyle}>
-                    {
-                      // Loop over the rows cells
-                      row.cells.map((cell) => {
+                  <tr key={p.playerId}>
+                    <td className='l' style={{ background: 'var(--dt-neut-alt)' }}>
+                      {(p.name || '').substring(0, 22)}
+                    </td>
+                    <td style={{ background: NEUT_BG }}>
+                      <GameWrap>
+                        {games.map((v, idx) =>
+                          v === null ? (
+                            <GameEmpty key={idx} />
+                          ) : (
+                            <GameCb
+                              key={idx}
+                              type='checkbox'
+                              checked={v > 0}
+                              disabled={v === 2}
+                              onChange={() => handleGameChange(p.playerId, idx)}
+                            />
+                          )
+                        )}
+                      </GameWrap>
+                    </td>
+                    {cats.map((cat) => {
+                      const val = p[cat.name];
+                      if (cat.colorless || typeof val !== 'number') {
                         return (
-                          <td {...cell.getCellProps()} style={cellStyle}>
-                            {cell.render('Cell')}
+                          <td
+                            key={cat.name}
+                            style={{
+                              background: 'var(--dt-neut-alt)',
+                              color: '#64748b',
+                            }}
+                          >
+                            {fmtVal(val, cat, true)}
                           </td>
                         );
-                      })
-                    }
+                      }
+                      const r = colorRanges.player[cat.name];
+                      const bg =
+                        getHSLColor(val, r[0], r[1], cat.inverse) || NEUT_BG;
+                      return (
+                        <td key={cat.name} style={{ background: bg }}>
+                          {fmtVal(val, cat, true)}
+                        </td>
+                      );
+                    })}
                   </tr>
                 );
-              })
-            }
-          </tbody>
-        </Table>
-      </TableContainer>
-    </Container>
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <Stack>
+      <div className='zs-card zs-fit-desktop'>
+        <div className='zs-card-head'>
+          <span className='zs-card-title'>
+            Matchup Summary — Week {home.week}
+          </span>
+          <span className='num subtext' style={{ fontSize: 12 }}>
+            Live:{' '}
+            <span style={{ color: 'var(--text)', fontWeight: 600 }}>
+              {curRes.homeWins}–{curRes.awayWins}
+            </span>{' '}
+            · Proj:{' '}
+            <span style={{ color: 'var(--accent-text)', fontWeight: 600 }}>
+              {projRes.homeWins}–{projRes.awayWins}
+            </span>
+          </span>
+        </div>
+        <div className='zs-tbl-frame-inner'>
+          <table className='zs-dt'>
+            <thead>
+              <tr>
+                <th className='l'>Team</th>
+                <th>Mgr / Score</th>
+                {cats.map((c) => (
+                  <th key={c.name}>{c.display}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {renderTeamRow(home, away, '')}
+              {renderTeamRow(away, home, '')}
+              {renderDiffRow(
+                diff,
+                `${curRes.homeWins}-${curRes.awayWins}`,
+                curHomeWon,
+                colorRanges.diff
+              )}
+              <tr>
+                <td
+                  colSpan={cats.length + 2}
+                  style={{
+                    height: 6,
+                    padding: 0,
+                    background: 'var(--dt-sep-bg)',
+                    border: 0,
+                  }}
+                />
+              </tr>
+              {renderTeamRow(homeProj, awayProj, '[PROJ]')}
+              {renderTeamRow(awayProj, homeProj, '[PROJ]')}
+              {renderDiffRow(
+                diffProj,
+                `${projRes.homeWins}-${projRes.awayWins}`,
+                projHomeWon,
+                colorRanges.diffProj
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {renderRosterCard(home, homePlayers)}
+      {renderRosterCard(away, awayPlayers)}
+    </Stack>
   );
 }
 
-const Container = styled.div`
+const Stack = styled.div`
   display: flex;
   flex-direction: column;
-
-  max-width: 100%;
-  margin: 0.25rem 0;
+  gap: 14px;
 `;
 
-const Title = styled.h3`
-  text-align: center;
-  font-weight: normal;
-`;
-
-const TableContainer = styled.div`
+const RosterActions = styled.div`
   display: flex;
-  flex-direction: column;
-
-  max-width: 100%;
-  padding: 0;
-  margin: 0;
-  overflow: auto;
-`;
-
-const Table = styled.table`
-  font-family: Arial;
+  align-items: center;
+  gap: 8px;
   font-size: 12px;
-  text-align: center;
-  white-space: nowrap;
-  color: black;
-  background: black;
+`;
 
-  width: 100%;
-  padding: 0;
-  border-collapse: collapse;
-  border-spacing: 0;
-  border: 1px solid white;
+const GameWrap = styled.span`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+`;
 
-  th {
-    background: silver;
-    color: black;
-    padding: 0.25rem;
+const GameCb = styled.input`
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: #2563eb;
 
-    :last-child {
-      border-right: 0;
-    }
+  &:disabled {
+    cursor: default;
+    opacity: 0.55;
   }
+`;
 
-  tr {
-    :last-child {
-      padding: 0;
-      border-bottom: 0;
-    }
-  }
-
-  th,
-  td {
-    margin: 0;
-    border-bottom: 1px solid white;
-    border-right: 1px solid white;
-
-    :last-child {
-      border-right: 0;
-    }
-  }
-
-  td {
-    padding: 0;
-    margin: 0;
-
-    div {
-      padding: 0.25rem;
-
-      p {
-        max-height: 14px;
-      }
-    }
-  }
+const GameEmpty = styled.span`
+  display: inline-block;
+  width: 13px;
+  height: 13px;
 `;
 
 export default BoxScoreTable;

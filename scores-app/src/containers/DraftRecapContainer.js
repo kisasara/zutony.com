@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
+import styled from 'styled-components';
 
+import TooltipHeader from '../components/TooltipHeader';
 import DraftRecapTable from '../tables/DraftRecapTable';
 import DraftSummaryTable from '../tables/DraftSummaryTable';
 import { getPercentageRange, mean } from '../utils/arrayMath';
-
-import styled from 'styled-components';
 
 const RATING_MODES = [
   { value: 'Season', label: 'Mode: Season (9-Cat)' },
@@ -41,15 +41,11 @@ function computePlayerRating(player, mode) {
 function DraftRecapContainer(props) {
   const [sortMode, setSortMode] = useState('round');
   const [ratingMode, setRatingMode] = useState('Season');
+  const [filterTeamId, setFilterTeamId] = useState(null);
 
-  const draft = props.draft;
-  const teams = props.teams;
-  const players = props.players;
-  const scoringType = props.settings[0].scoringType;
+  const { draft, teams, players, settings } = props;
+  const scoringType = settings[0].scoringType;
 
-  const sortList = ['round', 'team', 'ranking', 'difference'];
-
-  // Compute dynamic ratings & rankings across all players for the selected mode
   const ratedPlayers = players
     .map((p) => ({
       playerId: p.playerId,
@@ -68,12 +64,9 @@ function DraftRecapContainer(props) {
         : idx + 1;
   });
 
-  // Adjusting raw data, calculating difference
   const data = draft.map((pick) => {
-    const team = teams.filter((team) => team.teamId === pick.teamId);
-    const player = players.filter(
-      (player) => player.playerId === pick.playerId
-    )[0];
+    const team = teams.find((t) => t.teamId === pick.teamId);
+    const player = players.find((p) => p.playerId === pick.playerId);
 
     const rating =
       ratingById[pick.playerId] !== undefined
@@ -87,51 +80,46 @@ function DraftRecapContainer(props) {
 
     return {
       ...pick,
-      fullTeamName: team[0]?.fullTeamName,
-      playerName: player?.playerName,
-      ranking: ranking,
-      rating: rating,
-      difference: difference,
+      fullTeamName: team?.fullTeamName || '',
+      playerName: player?.playerName || '',
+      ranking,
+      rating,
+      difference,
     };
   });
 
   const summaryData = teams.map((team) => {
     const teamDraft = data.filter((o) => o.teamId === team.teamId);
-
-    const avgRanking = Math.round(mean(teamDraft.map((o) => o.ranking)));
-    const avgRating = mean(teamDraft.map((o) => o.rating));
-    const avgDifference = mean(teamDraft.map((o) => o.difference));
-
     return {
       ...team,
-      avgRanking: avgRanking,
-      avgRating: avgRating,
-      avgDifference: avgDifference,
+      avgRanking: Math.round(mean(teamDraft.map((o) => o.ranking))),
+      avgRating: mean(teamDraft.map((o) => o.rating)),
+      avgDifference: mean(teamDraft.map((o) => o.difference)),
     };
   });
 
-  const dataRatings = data.map((o) => o.rating);
-  const ratingsRange = getPercentageRange(dataRatings, 0.05);
+  const ratingsRange = getPercentageRange(
+    data.map((o) => o.rating),
+    0.05
+  );
 
-  const handleSortChange = (e) => {
-    setSortMode(e.target.value);
-  };
+  const filteredPicks = filterTeamId
+    ? data.filter((p) => p.teamId === filterTeamId)
+    : data;
+
+  const filteredTeamName = filterTeamId
+    ? teams.find((t) => t.teamId === filterTeamId)?.fullTeamName
+    : null;
+
+  const draftRecapInfo =
+    'Evaluates every draft pick under 9-Cat, 8-Cat (No TO), or recent form. Click any team in Draft Summary to filter its picks.';
 
   return (
-    <Container>
-      <DraftSummaryTable data={summaryData} range={ratingsRange} />
-      <Forms>
-        <DropDown value={sortMode} onChange={handleSortChange}>
-          {sortList.map((mode) => {
-            const capital = mode[0].toUpperCase() + mode.slice(1);
-            return (
-              <option value={mode} key={mode}>
-                Sort By {capital}
-              </option>
-            );
-          })}
-        </DropDown>
-        <DropDown
+    <Stack>
+      <HeaderPanel className='zs-panel'>
+        <TooltipHeader title='Draft Recap' info={draftRecapInfo} inline />
+        <select
+          className='zs-select'
           value={ratingMode}
           onChange={(e) => setRatingMode(e.target.value)}
         >
@@ -140,36 +128,84 @@ function DraftRecapContainer(props) {
               {m.label}
             </option>
           ))}
-        </DropDown>
-      </Forms>
-      <DraftRecapTable
-        data={data}
-        range={ratingsRange}
-        sortMode={sortMode}
-        scoringType={scoringType}
-      />
-    </Container>
+        </select>
+      </HeaderPanel>
+
+      <SideBySide>
+        <SummaryCol>
+          <DraftSummaryTable
+            data={summaryData}
+            range={ratingsRange}
+            filterTeamId={filterTeamId}
+            onToggleTeam={(tid) =>
+              setFilterTeamId((prev) => (prev === tid ? null : tid))
+            }
+            onClearFilter={() => setFilterTeamId(null)}
+          />
+        </SummaryCol>
+        <PicksCol>
+          <DraftRecapTable
+            data={filteredPicks}
+            range={ratingsRange}
+            sortMode={sortMode}
+            onSortChange={setSortMode}
+            scoringType={scoringType}
+            filterTeamName={filteredTeamName}
+          />
+        </PicksCol>
+      </SideBySide>
+    </Stack>
   );
 }
 
-const Container = styled.div`
+const Stack = styled.div`
   display: flex;
   flex-direction: column;
+  gap: 16px;
 `;
 
-const Forms = styled.div`
+const HeaderPanel = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  max-width: 1024px;
+  width: 100%;
+  margin: 0 auto;
+`;
+
+const SideBySide = styled.div`
   display: flex;
   flex-direction: row;
+  align-items: flex-start;
   justify-content: center;
-  flex-wrap: wrap;
-  gap: 0.25rem;
+  gap: 16px;
 
-  margin-top: 1.5rem;
-  margin-bottom: 0.25rem;
+  @media (max-width: 1023px) {
+    flex-direction: column;
+    align-items: stretch;
+  }
 `;
 
-const DropDown = styled.select`
-  margin: 0 0.1rem;
+const SummaryCol = styled.div`
+  flex-shrink: 0;
+  position: sticky;
+  top: 16px;
+
+  @media (max-width: 1023px) {
+    position: static;
+    width: 100%;
+  }
+`;
+
+const PicksCol = styled.div`
+  min-width: 0;
+
+  @media (max-width: 1023px) {
+    width: 100%;
+  }
 `;
 
 export default DraftRecapContainer;

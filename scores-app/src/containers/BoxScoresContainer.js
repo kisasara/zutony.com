@@ -5,35 +5,24 @@ import {
   categoryDetails,
   calculatePercentageCats,
 } from '../utils/categoryUtils';
+import TooltipHeader from '../components/TooltipHeader';
 import BoxScoreTable from '../tables/BoxScoreTable';
 import { PRO_TEAM_IDS } from '../utils/consts';
 import { getStdRange } from '../utils/arrayMath';
 
 function BoxScoresContainer(props) {
-  const getCheckedGames = (teamId, week) => {
-    const boxScore = fullScoreboard.find(
-      (row) => row.week === week && row.teamId === teamId
-    );
-    const newCheckedGames = {};
-    players
-      .filter((p) => [boxScore.teamId, boxScore.awayId].includes(p.teamId))
-      .forEach((p) => (newCheckedGames[p.playerId] = p.gameStatus));
-
-    return newCheckedGames;
-  };
-
   const { teams, players, rosters, platform, scoreboard, settings } =
     props.data;
   const { nbaSchedule, matchupsSchedule } = props.commonData;
 
-  // Init data transformations
   const currentWeek = settings[0].currentWeek;
   const fullScoreboard = scoreboard.map((row) => {
     const team = teams.find((t) => t.teamId === row.teamId);
     return {
       ...row,
       type: 'team',
-      name: team.fullTeamName,
+      name: team?.fullTeamName || '',
+      mgr: team?.firstName || '',
     };
   });
   const availableWeeks = [...new Set(fullScoreboard.map((row) => row.week))];
@@ -42,8 +31,7 @@ function BoxScoresContainer(props) {
   );
   const initialWeek = weekArray.length > 0 ? weekArray[0] : availableWeeks[0];
 
-  // Init states
-  const storageTeamId = parseInt(localStorage.getItem('teamId'));
+  const storageTeamId = parseInt(localStorage.getItem('teamId'), 10);
   const initTeamId = teams.some((t) => t.teamId === storageTeamId)
     ? storageTeamId
     : teams[0].teamId;
@@ -72,10 +60,8 @@ function BoxScoresContainer(props) {
   matchupPeriods.forEach((period) => {
     const scheduleDates = matchupsSchedule?.[platform]?.[period];
     if (!scheduleDates) return;
-
     startDate = startDate ? startDate : scheduleDates[0];
     endDate = endDate ? endDate : scheduleDates[1];
-
     startDate = scheduleDates[0] < startDate ? scheduleDates[0] : startDate;
     endDate = scheduleDates[1] > endDate ? scheduleDates[1] : endDate;
   });
@@ -89,113 +75,114 @@ function BoxScoresContainer(props) {
     g.teamIds = g.teams.map((t) => PRO_TEAM_IDS[t]);
   });
 
-  players.forEach((p) => {
-    p.type = 'player';
+  const buildPlayerSchedule = () => {
+    players.forEach((p) => {
+      p.type = 'player';
+      const isInjured = p.injuryStatus === 'OUT';
+      p.name = isInjured ? `${p.playerName} 🚑` : p.playerName;
 
-    const isInjured = p.injuryStatus === 'OUT';
-    p.name = isInjured ? `${p.playerName}🚑` : p.playerName;
+      const roster = rosters.find((r) => r.playerId === p.playerId);
+      p.teamId = roster ? roster.teamId : 0;
 
-    const roster = rosters.find((r) => r.playerId === p.playerId);
-    const teamId = roster ? roster.teamId : 0;
-    p.teamId = teamId;
+      const datesPlayed = {};
+      nbaSchedule
+        .filter((g) => g.date >= startDate && g.date <= endDate)
+        .forEach((g) => {
+          datesPlayed[g.date] =
+            datesPlayed[g.date] !== undefined ? datesPlayed[g.date] : null;
+          const isPlaying = g.teamIds.includes(p.proTeamId);
+          const isCompleted = g.date < updatedDate;
+          if (isPlaying && isCompleted) datesPlayed[g.date] = 2;
+          else if (isPlaying && isInjured) datesPlayed[g.date] = 0;
+          else if (isPlaying) datesPlayed[g.date] = 1;
+        });
 
-    const datesPlayed = {};
-    nbaSchedule
-      .filter((g) => g.date >= startDate && g.date <= endDate)
-      .forEach((g) => {
-        datesPlayed[g.date] =
-          datesPlayed[g.date] !== undefined ? datesPlayed[g.date] : null;
+      p.gameStatus = Object.values(datesPlayed);
+    });
+  };
+  buildPlayerSchedule();
 
-        const isPlaying = g.teamIds.includes(p.proTeamId);
-        const isCompleted = g.date < updatedDate;
-
-        if (isPlaying && isCompleted) {
-          datesPlayed[g.date] = isPlaying + isCompleted;
-        } else if (isPlaying && isInjured) {
-          datesPlayed[g.date] = 0;
-        } else if (isPlaying) {
-          datesPlayed[g.date] = 1;
-        }
+  const getCheckedGames = (tid, wk) => {
+    const boxScore = fullScoreboard.find(
+      (row) => row.week === wk && row.teamId === tid
+    );
+    if (!boxScore) return {};
+    const map = {};
+    players
+      .filter((p) => [boxScore.teamId, boxScore.awayId].includes(p.teamId))
+      .forEach((p) => {
+        map[p.playerId] = [...p.gameStatus];
       });
+    return map;
+  };
 
-    p.gameStatus = Object.values(datesPlayed);
-  });
-
-  // Checked game state
-  const [checkedGames, setCheckedGames] = useState(
-    getCheckedGames(teamId, week)
+  const [checkedGames, setCheckedGames] = useState(() =>
+    getCheckedGames(initTeamId, initialWeek)
   );
 
   const weekBoxScores = fullScoreboard.filter((row) => row.week === week);
   const homeBoxScore = weekBoxScores.find((row) => row.teamId === teamId);
-  const bothTeamIds = [homeBoxScore.teamId, homeBoxScore.awayId];
-
-  const bothBoxScores = fullScoreboard.filter(
-    (row) => bothTeamIds.includes(row.teamId) && row.week === week
+  const awayBoxScore = weekBoxScores.find(
+    (row) => row.teamId === homeBoxScore?.awayId
   );
 
   const handleWeekChange = (event) => {
-    const newWeek = parseInt(event.target.value);
-    if (isNaN(newWeek)) return;
-
+    const newWeek = parseInt(event.target.value, 10);
+    if (Number.isNaN(newWeek)) return;
     setWeek(newWeek);
-
-    const newCheckedGames = getCheckedGames(teamId, newWeek);
-
-    setCheckedGames(newCheckedGames);
+    setCheckedGames(getCheckedGames(teamId, newWeek));
   };
 
   const handleTeamIdChange = (e) => {
-    const newTeamId = parseInt(e.target.value);
-    if (isNaN(newTeamId)) return;
-
+    const newTeamId = parseInt(e.target.value, 10);
+    if (Number.isNaN(newTeamId)) return;
     setTeamId(newTeamId);
-    localStorage.setItem('teamId', newTeamId);
-
-    const newCheckedGames = getCheckedGames(newTeamId, week);
-
-    setCheckedGames(newCheckedGames);
+    localStorage.setItem('teamId', String(newTeamId));
+    setCheckedGames(getCheckedGames(newTeamId, week));
   };
 
-  const handleGameChange = (event, playerId, i) => {
-    const gameStatus = checkedGames[playerId];
-    gameStatus[i] = gameStatus[i] === 1 ? 0 : 1;
-
-    setCheckedGames({
-      ...checkedGames,
-      playerId: gameStatus,
+  const handleGameChange = (playerId, i) => {
+    setCheckedGames((prev) => {
+      const nextArr = [...(prev[playerId] || [])];
+      nextArr[i] = nextArr[i] === 1 ? 0 : 1;
+      return { ...prev, [playerId]: nextArr };
     });
   };
 
-  // Adding Att/Made to cats
+  const handleSetAllGames = (targetTeamId, val) => {
+    setCheckedGames((prev) => {
+      const next = { ...prev };
+      players
+        .filter((p) => p.teamId === targetTeamId)
+        .forEach((p) => {
+          const arr = next[p.playerId] || p.gameStatus || [];
+          next[p.playerId] = arr.map((v) => (v === 0 || v === 1 ? val : v));
+        });
+      return next;
+    });
+  };
+
   const catIds = [...settings[0].categoryIds];
   if (catIds.includes(categoryDetails.find((o) => o.name === 'fgPer').espnId)) {
     const fgAttCat = categoryDetails.find((o) => o.name === 'fgAtt');
     const fgMadeCat = categoryDetails.find((o) => o.name === 'fgMade');
     fgAttCat.isDisplayOnly = true;
     fgMadeCat.isDisplayOnly = true;
-    catIds.push(fgAttCat.espnId);
-    catIds.push(fgMadeCat.espnId);
+    catIds.push(fgAttCat.espnId, fgMadeCat.espnId);
   }
   if (catIds.includes(categoryDetails.find((o) => o.name === 'ftPer').espnId)) {
     const ftAttCat = categoryDetails.find((o) => o.name === 'ftAtt');
     const ftMadeCat = categoryDetails.find((o) => o.name === 'ftMade');
     ftAttCat.isDisplayOnly = true;
     ftMadeCat.isDisplayOnly = true;
-    catIds.push(ftAttCat.espnId);
-    catIds.push(ftMadeCat.espnId);
+    catIds.push(ftAttCat.espnId, ftMadeCat.espnId);
   }
 
   const cats = categoryDetails.filter((o) => catIds.includes(o.espnId));
 
-  // Calculating games left and stats
   players.forEach((p) => {
-    if (checkedGames[p.playerId]) {
-      p.gamesLeft = checkedGames[p.playerId].filter((s) => s === 1).length;
-    } else {
-      p.gamesLeft = p.gameStatus.filter((s) => s === 1).length;
-    }
-
+    const arr = checkedGames[p.playerId] || p.gameStatus || [];
+    p.gamesLeft = arr.filter((s) => s === 1).length;
     const statsKey = `stats${projPeriod}`;
     cats.forEach((cat) => {
       p[cat.name] =
@@ -211,11 +198,11 @@ function BoxScoresContainer(props) {
     return teamPlayers.reduce(
       (acc, p) => {
         cats.forEach((cat) => {
-          acc[cat.name] = (acc[cat.name] || 0) + p[cat.name];
+          acc[cat.name] = (acc[cat.name] || 0) + (p[cat.name] || 0);
         });
         return acc;
       },
-      { ...row, name: `${row.name}`, type: 'proj' }
+      { ...row, name: row.name, type: 'proj' }
     );
   });
   calculatePercentageCats(projScores);
@@ -223,24 +210,21 @@ function BoxScoresContainer(props) {
   const diff = [];
   const diffProj = [];
   weekBoxScores.forEach((row) => {
-    const scoreCopy = structuredClone(row);
-    const projCopy = structuredClone(
-      projScores.find((p) => p.teamId === row.teamId)
-    );
-
-    scoreCopy.name = 'Diff';
-    scoreCopy.type = 'diff';
-    projCopy.name = 'Diff [PROJ]';
-    projCopy.type = 'diffProj';
+    const scoreCopy = { ...row, name: 'Diff', type: 'diff' };
+    const projCopy = {
+      ...projScores.find((p) => p.teamId === row.teamId),
+      name: 'Diff [PROJ]',
+      type: 'diffProj',
+    };
 
     const awayRow = weekBoxScores.find((r) => r.teamId === row.awayId);
     const awayProj = projScores.find((p) => p.teamId === row.awayId);
 
     cats.forEach((cat) => {
-      if (row[cat.name] && awayRow[cat.name]) {
+      if (awayRow && typeof row[cat.name] === 'number' && typeof awayRow[cat.name] === 'number') {
         scoreCopy[cat.name] = row[cat.name] - awayRow[cat.name];
       }
-      if (projCopy[cat.name] && awayProj[cat.name]) {
+      if (awayProj && typeof projCopy[cat.name] === 'number' && typeof awayProj[cat.name] === 'number') {
         projCopy[cat.name] = projCopy[cat.name] - awayProj[cat.name];
       }
     });
@@ -248,7 +232,6 @@ function BoxScoresContainer(props) {
     diffProj.push(projCopy);
   });
 
-  // Calculating color ranges
   const colorRanges = {
     player: {},
     team: {},
@@ -257,106 +240,119 @@ function BoxScoresContainer(props) {
     diffProj: {},
   };
   cats.forEach((cat) => {
-    const playersData = players.map((p) => p[cat.name]);
-    colorRanges.player[cat.name] = getStdRange(playersData, 1.5);
-
-    const teamsData = weekBoxScores.map((t) => t[cat.name]);
-    colorRanges.team[cat.name] = getStdRange(teamsData, 1.5);
-
-    const projData = projScores.map((t) => t[cat.name]);
-    colorRanges.proj[cat.name] = getStdRange(projData, 1.5);
-
-    const diffData = diff.map((t) => t[cat.name]);
-    const maxVal = Math.max(...diffData);
+    colorRanges.player[cat.name] = getStdRange(
+      players.map((p) => p[cat.name]),
+      1.5
+    );
+    colorRanges.team[cat.name] = getStdRange(
+      weekBoxScores.map((t) => t[cat.name]),
+      1.5
+    );
+    colorRanges.proj[cat.name] = getStdRange(
+      projScores.map((t) => t[cat.name]),
+      1.5
+    );
+    const maxVal = Math.max(
+      ...diff.map((t) => Math.abs(t[cat.name] || 0)),
+      0.001
+    );
     colorRanges.diff[cat.name] = [-maxVal, maxVal];
-
-    const diffProjData = diffProj.map((t) => t[cat.name]);
-    const maxValProj = Math.max(...diffProjData);
+    const maxValProj = Math.max(
+      ...diffProj.map((t) => Math.abs(t[cat.name] || 0)),
+      0.001
+    );
     colorRanges.diffProj[cat.name] = [-maxValProj, maxValProj];
   });
 
+  const matchUpInfo =
+    'Shows current box scores and projections using each player’s selected stat window and remaining games. Toggle any upcoming game checkbox to recalculate projections live.';
+
   return (
-    <Container>
-      <DropDownList>
-        <DropDown value={week} onChange={handleWeekChange}>
-          <option value='' key={0}>
-            Select Week
-          </option>
-          {weekArray.map((o) => (
-            <option value={o} key={o}>
-              Week {o}
-            </option>
-          ))}
-        </DropDown>
-        <DropDown value={teamId} onChange={handleTeamIdChange}>
-          <option value='' key={0}>
-            Select Team
-          </option>
-          {teams.map((o) => {
-            return (
-              <option value={o.teamId} key={o.teamId}>
-                {o.fullTeamName}
+    <Stack>
+      <HeaderPanel className='zs-panel'>
+        <TooltipHeader
+          title='Box Scores & Projections'
+          info={matchUpInfo}
+          inline
+        />
+        <Controls>
+          <select
+            className='zs-select'
+            value={week}
+            onChange={handleWeekChange}
+          >
+            {weekArray.map((o) => (
+              <option value={o} key={o}>
+                Week {o}
               </option>
-            );
-          })}
-        </DropDown>
-        <DropDown
-          value={projPeriod}
-          onChange={(e) => setProjPeriod(e.target.value)}
-        >
-          {projPeriodOptions.map((o) => (
-            <option value={o.value} key={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </DropDown>
-      </DropDownList>
-      <TablesList>
+            ))}
+          </select>
+          <select
+            className='zs-select'
+            value={teamId}
+            onChange={handleTeamIdChange}
+          >
+            {teams.map((o) => (
+              <option value={o.teamId} key={o.teamId}>
+                {o.fullTeamName} ({o.firstName})
+              </option>
+            ))}
+          </select>
+          <select
+            className='zs-select'
+            value={projPeriod}
+            onChange={(e) => setProjPeriod(e.target.value)}
+          >
+            {projPeriodOptions.map((o) => (
+              <option value={o.value} key={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </Controls>
+      </HeaderPanel>
+
+      {homeBoxScore && awayBoxScore ? (
         <BoxScoreTable
           cats={cats}
           colorRanges={colorRanges}
           home={homeBoxScore}
-          away={bothBoxScores.find((row) => row.teamId === homeBoxScore.awayId)}
-          homeProj={projScores.find(
-            (row) => row.teamId === homeBoxScore.teamId
-          )}
-          awayProj={projScores.find(
-            (row) => row.teamId === homeBoxScore.awayId
-          )}
-          diff={diff.find((row) => row.teamId === homeBoxScore.teamId)}
-          diffProj={diffProj.find((row) => row.teamId === homeBoxScore.teamId)}
+          away={awayBoxScore}
+          homeProj={projScores.find((r) => r.teamId === homeBoxScore.teamId)}
+          awayProj={projScores.find((r) => r.teamId === homeBoxScore.awayId)}
+          diff={diff.find((r) => r.teamId === homeBoxScore.teamId)}
+          diffProj={diffProj.find((r) => r.teamId === homeBoxScore.teamId)}
           homePlayers={players.filter((p) => p.teamId === homeBoxScore.teamId)}
           awayPlayers={players.filter((p) => p.teamId === homeBoxScore.awayId)}
           checkedGames={checkedGames}
           handleGameChange={handleGameChange}
+          handleSetAllGames={handleSetAllGames}
         />
-      </TablesList>
-    </Container>
+      ) : null}
+    </Stack>
   );
 }
 
-const Container = styled.div`
+const Stack = styled.div`
   display: flex;
   flex-direction: column;
+  gap: 14px;
 `;
 
-const DropDownList = styled.div`
+const HeaderPanel = styled.div`
   display: flex;
-  flex-direction: row;
-  margin: 0.2rem auto;
-`;
-
-const TablesList = styled.div`
-  display: flex;
-  flex-direction: row;
   flex-wrap: wrap;
-  justify-content: space-evenly;
-  max-width: 100%;
-  padding: 1rem 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
 `;
 
-const DropDown = styled.select`
-  margin: 0 0.1rem;
+const Controls = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 `;
 
 export default BoxScoresContainer;

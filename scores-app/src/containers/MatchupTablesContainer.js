@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import styled from 'styled-components';
 
 import MatchupTable from '../tables/MatchupTable';
+import TooltipHeader from '../components/TooltipHeader';
 import { categoryDetails } from '../utils/categoryUtils';
 import {
   getCatWinProbability,
@@ -12,38 +13,36 @@ function MatchupTablesContainer(props) {
   const data = props.data;
   const teams = props.teams;
   const settings = props.settings[0].categoryIds;
-  const currentWeek = parseInt(props.currentWeek);
+  const currentWeek = parseInt(props.currentWeek, 10);
 
-  const cats = categoryDetails.filter((o) => {
-    return settings.includes(o.espnId) && o.name !== 'mins';
-  });
+  const cats = categoryDetails.filter(
+    (o) => settings.includes(o.espnId) && o.name !== 'mins'
+  );
 
-  // Joining team names to data
   const scoreboardData = data.map((row) => {
-    const team = teams.filter((team) => team.teamId === row.teamId);
-
+    const team = teams.find((t) => t.teamId === row.teamId);
     return {
       ...row,
-      fullTeamName: team[0].fullTeamName,
-      firstName: team[0].firstName,
+      fullTeamName: team?.fullTeamName || '',
+      firstName: team?.firstName || '',
     };
   });
 
   const [week, setWeek] = useState(currentWeek);
   const [teamId, setTeamId] = useState('');
   const [displayList, setDisplayList] = useState(
-    scoreboardData.filter((row) => row.week === week)
+    scoreboardData.filter((row) => row.week === currentWeek)
   );
 
   const statisticData = displayList.map((row) => {
-    const week = row.week;
-    const teamId = row.teamId;
+    const wk = row.week;
+    const tid = row.teamId;
     const awayTeamId = row.awayId;
     const homeScoreboardData = scoreboardData.filter(
-      (d) => d.teamId === teamId && d.week < week
+      (d) => d.teamId === tid && d.week < wk
     );
     const awayScoreboardData = scoreboardData.filter(
-      (d) => d.teamId === awayTeamId && d.week < week
+      (d) => d.teamId === awayTeamId && d.week < wk
     );
 
     const statistics = {};
@@ -55,17 +54,13 @@ function MatchupTablesContainer(props) {
         catAwayData,
         cat.inverse
       );
-
       statistics[cat.name] = winProb * 100;
     });
 
     const numCats = cats.length;
     let minCats = Math.ceil(numCats / 2);
-
-    if (numCats % 2 === 0) {
-      if (statistics['pts'] < 50) {
-        minCats = minCats + 1;
-      }
+    if (numCats % 2 === 0 && statistics.pts < 50) {
+      minCats = minCats + 1;
     }
 
     const catProbs = Object.values(statistics);
@@ -74,8 +69,8 @@ function MatchupTablesContainer(props) {
       .toString(10);
 
     return {
-      week: week,
-      teamId: teamId,
+      week: wk,
+      teamId: tid,
       awayId: awayTeamId,
       fullTeamName: 'Initial Win %',
       firstName: matchupWinProb,
@@ -84,108 +79,130 @@ function MatchupTablesContainer(props) {
     };
   });
 
-  // Adjustment for changing contexts
   if (week > currentWeek + 1) {
     setWeek(currentWeek);
     setTeamId('');
     setDisplayList(scoreboardData.filter((row) => row.week === currentWeek));
   }
 
-  const weekArray = Array.from(new Array(currentWeek + 1), (x, i) => i + 1);
+  const availableWeeks = [
+    ...new Set(scoreboardData.map((row) => row.week)),
+  ].sort((a, b) => a - b);
 
   const handleWeekChange = (e) => {
-    const val = parseInt(e.target.value);
+    const val = parseInt(e.target.value, 10);
+    if (Number.isNaN(val)) return;
     setWeek(val);
     setTeamId('');
-
     setDisplayList(scoreboardData.filter((row) => row.week === val));
   };
 
   const handleTeamIdChange = (e) => {
-    const val = parseInt(e.target.value);
+    const raw = e.target.value;
+    if (!raw) {
+      setTeamId('');
+      setWeek(currentWeek);
+      setDisplayList(scoreboardData.filter((row) => row.week === currentWeek));
+      return;
+    }
+    const val = parseInt(raw, 10);
     setTeamId(val);
     setWeek('');
-
     setDisplayList(scoreboardData.filter((row) => row.teamId === val));
   };
 
+  const weeklyMatchupInfo =
+    'Compares each team against all 11 other teams for that week. Scheduled opponent is outlined with a blue dashed border.';
+
   return (
-    <Container>
-      <DropDownList>
-        <DropDown value={week} onChange={handleWeekChange}>
-          <option value='' key={0}>
-            Select Week
-          </option>
-          {weekArray.map((o) => {
-            return (
+    <Section>
+      <HeaderPanel className='zs-panel'>
+        <TooltipHeader
+          title='Weekly Matchup Comparisons'
+          info={weeklyMatchupInfo}
+          inline
+        />
+        <Controls>
+          <select
+            className='zs-select'
+            value={week}
+            onChange={handleWeekChange}
+          >
+            <option value=''>Select Week</option>
+            {availableWeeks.map((o) => (
               <option value={o} key={o}>
                 Week {o}
               </option>
-            );
-          })}
-        </DropDown>
-        <DropDown value={teamId} onChange={handleTeamIdChange}>
-          <option value='' key={0}>
-            Select Team
-          </option>
-          {teams.map((o) => {
-            return (
+            ))}
+          </select>
+          <select
+            className='zs-select'
+            value={teamId}
+            onChange={handleTeamIdChange}
+          >
+            <option value=''>All 12 Teams</option>
+            {teams.map((o) => (
               <option value={o.teamId} key={o.teamId}>
-                {o.fullTeamName}
+                {o.fullTeamName} ({o.firstName})
               </option>
-            );
-          })}
-        </DropDown>
-      </DropDownList>
-      <TablesList>
-        {displayList.map((displayRow) => {
-          return (
-            <MatchupTable
-              key={displayRow.week + displayRow.teamId}
-              cats={cats}
-              home={displayRow}
-              away={scoreboardData.filter(
-                (row) =>
-                  row.week === displayRow.week &&
-                  row.teamId !== displayRow.teamId
-              )}
-              stats={statisticData.filter(
-                (row) =>
-                  row.week === displayRow.week &&
-                  row.teamId === displayRow.teamId
-              )}
-            />
-          );
-        })}
-      </TablesList>
-    </Container>
+            ))}
+          </select>
+        </Controls>
+      </HeaderPanel>
+
+      <CardsGrid>
+        {displayList.map((displayRow) => (
+          <MatchupTable
+            key={`${displayRow.week}-${displayRow.teamId}`}
+            cats={cats}
+            home={displayRow}
+            away={scoreboardData.filter(
+              (row) =>
+                row.week === displayRow.week &&
+                row.teamId !== displayRow.teamId
+            )}
+            stats={statisticData.filter(
+              (row) =>
+                row.week === displayRow.week &&
+                row.teamId === displayRow.teamId
+            )}
+          />
+        ))}
+      </CardsGrid>
+    </Section>
   );
 }
 
-const Container = styled.div`
+const Section = styled.section`
   display: flex;
   flex-direction: column;
+  gap: 12px;
 `;
 
-const DropDownList = styled.div`
+const HeaderPanel = styled.div`
   display: flex;
-  flex-direction: row;
-
-  margin: 0.2rem auto;
-`;
-
-const TablesList = styled.div`
-  display: flex;
-  flex-direction: row;
   flex-wrap: wrap;
-  justify-content: space-evenly;
-
-  max-width: 100%;
-  padding: 1rem 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
 `;
 
-const DropDown = styled.select`
-  margin: 0 0.1rem;
+const Controls = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+`;
+
+const CardsGrid = styled.div`
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+
+  @media (max-width: 1023px) {
+    grid-template-columns: 1fr;
+  }
 `;
 
 export default MatchupTablesContainer;

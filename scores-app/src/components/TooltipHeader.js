@@ -1,68 +1,76 @@
 import React from 'react';
-import { FaInfoCircle } from 'react-icons/fa';
-
 import styled from 'styled-components';
 
-function TooltipHeader(props) {
+function TooltipHeader({ title, info, inline = false }) {
   return (
-    <Container>
-      <Title>{props.title}</Title>
-      <PopUpWrapper>
-        <Icon></Icon>
-        <PopUp>{props.info}</PopUp>
-      </PopUpWrapper>
-    </Container>
+    <Wrap $inline={inline}>
+      {title ? <Title>{title}</Title> : null}
+      {info ? (
+        <TipWrap>
+          <svg
+            width='14'
+            height='14'
+            viewBox='0 0 24 24'
+            fill='none'
+            stroke='currentColor'
+            strokeWidth='2'
+            aria-hidden='true'
+          >
+            <circle cx='12' cy='12' r='10' />
+            <line x1='12' y1='16' x2='12' y2='12' />
+            <line x1='12' y1='8' x2='12.01' y2='8' />
+          </svg>
+          <TipBox>{info}</TipBox>
+        </TipWrap>
+      ) : null}
+    </Wrap>
   );
 }
 
-const Container = styled.div`
-  display: flex;
-  flex-direction: row;
-  margin: 0.25rem auto 0 auto;
+const Wrap = styled.div`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: ${(props) => (props.$inline ? '0' : '0 auto')};
 `;
 
-const Title = styled.h1`
-  text-align: center;
+const Title = styled.h2`
+  font-size: 15.5px;
+  font-weight: 600;
+  color: var(--text);
+  margin: 0;
 `;
 
-const PopUp = styled.p`
-  display: block;
+const TipBox = styled.span`
+  display: none;
   position: absolute;
-  color: white;
-  background-color: dimgrey;
-  padding: 0.5em 1em;
-  border: 1px solid white;
-  font-size: 1em;
-  min-width: 100px;
-  max-width: 320px;
-  z-index: 3;
-
-  margin-top: 30px;
-  margin-left: -160px;
-  margin-right: 1px;
-
-  transform: scale(0);
-  transition: transform ease-out 150ms, bottom ease-out 150ms;
-
-  @media (max-width: 420px) {
-    max-width: 280px;
-    right: 0;
-  }
+  left: 50%;
+  top: calc(100% + 6px);
+  transform: translateX(-50%);
+  width: 280px;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+  background: #1e293b;
+  color: #f8fafc;
+  border: 1px solid #475569;
+  z-index: 40;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+  white-space: normal;
+  text-align: left;
 `;
 
-const Icon = styled(FaInfoCircle)`
+const TipWrap = styled.span`
   position: relative;
-  font-size: 1em;
-`;
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+  cursor: help;
 
-const PopUpWrapper = styled.div`
-  display: flex;
-  height: 20px;
-  margin: 0.1rem 0.25rem;
-
-  &:hover ${PopUp} {
-    transform: scale(1);
+  &:hover ${TipBox} {
+    display: block;
   }
-`
+`;
 
 export default TooltipHeader;

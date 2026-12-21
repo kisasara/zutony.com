@@ -1,201 +1,154 @@
 import React from 'react';
 import { useTable, useSortBy } from 'react-table';
-import styled from 'styled-components';
 
-import { getHSLColor } from '../utils/colorsUtil';
+import { getHSLColor, NEUT_BG } from '../utils/colorsUtil';
 import { getCatInverse } from '../utils/categoryUtils';
 
 function RosterTable(props) {
-  const data = props.data;
   const cats = props.cats;
   const catColorRange = props.catColorRange;
   const statType = props.statType;
   const scoringType = props.scoringType;
 
-  data.sort((a, b) => {
-    const aa = a.all || a.pts;
-    const bb = b.all || b.pts;
-
-    if (aa == null) return 1;
-    if (bb == null) return -1;
-
-    return bb - aa;
-  });
+  const data = React.useMemo(
+    () =>
+      [...props.data].sort((a, b) => {
+        const aa = a.all ?? a.pts;
+        const bb = b.all ?? b.pts;
+        if (aa == null) return 1;
+        if (bb == null) return -1;
+        return bb - aa;
+      }),
+    [props.data]
+  );
 
   const columns = React.useMemo(() => {
     const teamHeaders = [
       {
         Header: 'Player',
         accessor: 'playerName',
-
-        Cell: (props) => {
-          return <p style={{ width: '140px' }}>{props.value}</p>;
-        },
+        alignLeft: true,
       },
       {
-        Header: 'Ranking',
+        Header: 'Rk',
         accessor: 'ranking',
+        Cell: ({ value }) => (
+          <>{typeof value === 'number' ? Math.round(value) : ''}</>
+        ),
       },
     ];
-    const catHeaders = cats.map((cat) => {
-      return {
-        Header: cat.display,
-        accessor: cat.name,
-        sortType: 'basic',
-
-        Cell: (props) => {
-          const val = props.value;
-          const range = catColorRange[props.column.id];
-          // If displaying stats, use inverse coloring where necessary (for TO, etc.)
-          const inverse =
-            statType === 'stats' ? getCatInverse(props.column.id) : false;
-          const color = getHSLColor(val, range[0], range[1], inverse);
-
-          const isPoints =
-            scoringType === 'H2H_POINTS' && statType === 'statRatings';
-          const digits = isPoints ? 0 : 2;
-
-          return (
-            <p style={{ background: color, minWidth: '30px' }}>
-              {typeof val == 'number' ? parseFloat(val).toFixed(digits) : ''}
-            </p>
-          );
-        },
-      };
-    });
+    const catHeaders = cats.map((cat) => ({
+      Header: cat.display,
+      accessor: cat.name,
+      sortType: 'basic',
+      isCat: true,
+      Cell: ({ value }) => {
+        if (typeof value !== 'number' || Number.isNaN(value)) return '';
+        const isPoints =
+          scoringType === 'H2H_POINTS' && statType === 'statRatings';
+        const digits = isPoints ? 0 : 2;
+        let out = value.toFixed(digits);
+        if (
+          statType === 'stats' &&
+          (cat.name === 'fgPer' || cat.name === 'ftPer') &&
+          out.startsWith('0.')
+        ) {
+          out = out.slice(1);
+        }
+        return <>{out}</>;
+      },
+    }));
 
     return teamHeaders.concat(catHeaders);
     // eslint-disable-next-line
-  }, [props.cats]);
+  }, [cats, statType, scoringType]);
 
   const { getTableProps, getTableBodyProps, headerGroups, rows, prepareRow } =
-    useTable(
-      {
-        columns,
-        data,
-      },
-      useSortBy
-    );
+    useTable({ columns, data }, useSortBy);
 
   return (
-    <Container>
-      <Title>{props.fullTeamName}</Title>
-      <Table {...getTableProps()}>
-        <thead>
-          {
-            // Loop over the header rows
-            headerGroups.map((headerGroup) => (
-              // Apply the header row props
+    <div className={`zs-card ${props.single ? 'zs-fit-desktop' : ''}`}>
+      <div className='zs-card-head'>
+        <span className='zs-card-title'>
+          {props.fullTeamName}
+          {props.managerName ? (
+            <span
+              className='subtext'
+              style={{ fontWeight: 400, fontSize: 12, marginLeft: 5 }}
+            >
+              ({props.managerName})
+            </span>
+          ) : null}
+        </span>
+        <span className='subtext num' style={{ fontSize: 12 }}>
+          {data.length} players
+        </span>
+      </div>
+      <div className='zs-tbl-frame-inner'>
+        <table {...getTableProps()} className='zs-dt'>
+          <thead>
+            {headerGroups.map((headerGroup) => (
               <tr {...headerGroup.getHeaderGroupProps()}>
-                {
-                  // Loop over the headers in each row
-                  headerGroup.headers.map((column) => {
-                    return (
-                      // Apply the header cell props
-                      <th
-                        {...column.getHeaderProps(
-                          column.getSortByToggleProps()
-                        )}
-                      >
-                        {
-                          // Render the header
-                          column.render('Header')
-                        }
-                      </th>
-                    );
-                  })
-                }
+                {headerGroup.headers.map((column) => (
+                  <th
+                    {...column.getHeaderProps(column.getSortByToggleProps())}
+                    className={`sortable ${column.alignLeft ? 'l' : ''}`}
+                  >
+                    {column.render('Header')}
+                    {column.isSorted ? (
+                      <span style={{ marginLeft: 2 }}>
+                        {column.isSortedDesc ? '▼' : '▲'}
+                      </span>
+                    ) : null}
+                  </th>
+                ))}
               </tr>
-            ))
-          }
-        </thead>
-        {/* Apply the table body props */}
-        <tbody {...getTableBodyProps()}>
-          {
-            // Loop over the table rows
-            rows.map((row) => {
-              // Prepare the row for display
+            ))}
+          </thead>
+          <tbody {...getTableBodyProps()}>
+            {rows.map((row) => {
               prepareRow(row);
               return (
-                // Apply the row props
                 <tr {...row.getRowProps()}>
-                  {
-                    // Loop over the rows cells
-                    row.cells.map((cell) => {
-                      return (
-                        <td {...cell.getCellProps()}>{cell.render('Cell')}</td>
-                      );
-                    })
-                  }
+                  {row.cells.map((cell) => {
+                    let bg = NEUT_BG;
+                    if (cell.column.isCat && typeof cell.value === 'number') {
+                      const r = catColorRange[cell.column.id];
+                      const inv =
+                        statType === 'stats'
+                          ? getCatInverse(cell.column.id)
+                          : false;
+                      bg = getHSLColor(cell.value, r[0], r[1], inv) || NEUT_BG;
+                    }
+                    const isPlayerCol = cell.column.id === 'playerName';
+                    return (
+                      <td
+                        {...cell.getCellProps()}
+                        className={cell.column.alignLeft ? 'l' : ''}
+                        style={{
+                          background: bg,
+                          ...(isPlayerCol
+                            ? {
+                                maxWidth: 135,
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                              }
+                            : {}),
+                        }}
+                        title={isPlayerCol ? row.original.playerName : undefined}
+                      >
+                        {cell.render('Cell')}
+                      </td>
+                    );
+                  })}
                 </tr>
               );
-            })
-          }
-        </tbody>
-      </Table>
-    </Container>
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }
-
-const Container = styled.div`
-  display: flex;
-  flex-direction: column;
-
-  overflow: auto;
-  margin-bottom: 0.75rem;
-`;
-
-const Title = styled.h3`
-  text-align: center;
-  font-weight: normal;
-`;
-
-const Table = styled.table`
-  margin: 0 auto;
-
-  font-family: Arial;
-  font-size: 12px;
-  text-align: center;
-  white-space: nowrap;
-  color: black;
-
-  background: gainsboro;
-
-  border-collapse: collapse;
-  border-spacing: 0;
-  border: 1px solid white;
-
-  th {
-    padding: 0.25rem;
-    background: silver;
-    color: black;
-  }
-
-  td {
-    padding: 0;
-  }
-
-  tr {
-    :last-child {
-      td {
-        border-bottom: 0;
-      }
-    }
-  }
-
-  th,
-  td {
-    border-bottom: 1px solid white;
-    border-right: 1px solid white;
-
-    :last-child {
-      border-right: 0;
-    }
-
-    p {
-      padding: 0.25rem 0.3rem;
-    }
-  }
-`;
 
 export default RosterTable;

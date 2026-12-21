@@ -16,90 +16,101 @@ function TeamRankingsContainer(props) {
 
   const periodArray = ['Last7', 'Last15', 'Last30', 'Season'];
   const ratingsKey = `statRatings${period}`;
-
   const catsExclude = ['mins', 'fpts'];
 
   const catsList = categoryDetails.filter(
     (cat) => catIds.includes(cat.espnId) && !catsExclude.includes(cat.name)
   );
 
-  const injuredIds = rosters.flatMap((r) => {
-    if (r.lineupSlotId === LINEUP_SLOT_IDS.IR) {
-      return r.playerId;
-    }
-    return [];
-  });
+  const injuredIds = rosters.flatMap((r) =>
+    r.lineupSlotId === LINEUP_SLOT_IDS.IR ? [r.playerId] : []
+  );
 
   const data = teams.map((team) => {
     const teamRoster = rosters.filter(
       (r) => r.teamId === team.teamId && !injuredIds.includes(r.playerId)
     );
-    const teamPlayers = teamRoster.map((r) => {
-      return players.filter((p) => p.playerId === r.playerId)[0];
-    });
+    const teamPlayers = teamRoster
+      .map((r) => players.find((p) => p.playerId === r.playerId))
+      .filter(Boolean);
 
     const teamCats = {};
     catsList.forEach((cat) => {
-      const catId = cat.espnId;
-      const catName = cat.name;
-
-      const totalRating = teamPlayers.reduce((a, b) => {
-        const idRating = b?.[ratingsKey]?.[catId] || 0;
-
-        return a + idRating;
-      }, 0);
-      const avgRating = totalRating / teamPlayers.length;
-
-      teamCats[catName] = avgRating;
+      const totalRating = teamPlayers.reduce(
+        (a, b) => a + (b?.[ratingsKey]?.[cat.espnId] || 0),
+        0
+      );
+      teamCats[cat.name] =
+        teamPlayers.length > 0 ? totalRating / teamPlayers.length : 0;
     });
-    const all = Object.values(teamCats).reduce((a, b) => a + b);
+    const all = Object.values(teamCats).reduce((a, b) => a + b, 0);
 
     return {
       ...team,
       ...teamCats,
-      all: all,
+      all,
     };
   });
-  catsList.push(categoryDetails.filter((cat) => cat.name === 'all')[0]);
+  catsList.push(categoryDetails.find((cat) => cat.name === 'all'));
 
-  const handlePeriodChange = (e) => {
-    setPeriod(e.target.value);
-  };
-
-  const teamRankingsInfo = `This table shows the average ratings of
-  each team for each category and totals for each. Ratings are available
-  for different time ranges with 'Last 15' as default. Players in IR 
-  slots are excluded from the ratings. Ratings sourced from ESPN for both ESPN 
-  and Yahoo leagues.`;
+  const teamRankingsInfo =
+    'Average category z-score ratings for each team (excluding IR slots). Click any team row to pin/unpin its roster below.';
 
   return (
-    <Container>
-      <TooltipHeader title='Team Power Rankings' info={teamRankingsInfo} />
-      <DropDown value={period} onChange={handlePeriodChange}>
-        {periodArray.map((o) => {
-          return (
+    <Panel className='zs-panel zs-fit-desktop'>
+      <HeaderBar>
+        <TitleLeft>
+          <TooltipHeader
+            title='Team Power Rankings'
+            info={teamRankingsInfo}
+            inline
+          />
+          <Hint className='subtext'>Click row to toggle roster</Hint>
+        </TitleLeft>
+        <select
+          className='zs-select'
+          value={period}
+          onChange={(e) => setPeriod(e.target.value)}
+        >
+          {periodArray.map((o) => (
             <option value={o} key={o}>
               {o.replace(/[^0-9](?=[0-9])/g, '$& ')}
             </option>
-          );
-        })}
-      </DropDown>
+          ))}
+        </select>
+      </HeaderBar>
       <TeamRankingsTable
         data={data}
         cats={catsList}
+        selectedTeamIds={props.selectedTeamIds}
+        onToggleTeam={props.onToggleTeam}
       />
-    </Container>
+    </Panel>
   );
 }
 
-const Container = styled.div`
-  display: flex;
-  flex-direction: column;
-  padding: 0.5rem 0;
+const Panel = styled.section`
+  padding: 14px;
 `;
 
-const DropDown = styled.select`
-  margin: 0.25rem auto;
+const HeaderBar = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+`;
+
+const TitleLeft = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+`;
+
+const Hint = styled.span`
+  font-size: 12px;
 `;
 
 export default TeamRankingsContainer;

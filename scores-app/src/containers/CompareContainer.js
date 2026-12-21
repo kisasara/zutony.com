@@ -2,258 +2,255 @@ import React, { useState } from 'react';
 import styled from 'styled-components';
 
 import CompareTable from '../tables/CompareTable';
+import CompareH2HTable from '../tables/CompareH2HTable';
+import TooltipHeader from '../components/TooltipHeader';
 import * as arrayMath from '../utils/arrayMath';
 import * as catUtils from '../utils/categoryUtils';
-import { isHomeTeamWinner } from '../utils/matchupUtils';
-import CompareH2HTable from '../tables/CompareH2HTable';
+import { calculateMatchup, isHomeTeamWinner } from '../utils/matchupUtils';
 import { getCatWinProbability } from '../utils/probabilityMath';
 
 function CompareContainer(props) {
-  const [selectedTeams, setSelectedTeams] = useState([0, 0]);
-
   const teams = props.teams;
   const scoreboardData = props.data;
   const catSettings = props.settings[0].categoryIds;
   const currentWeek = props.currentWeek;
-  const startWeek = parseInt(props.settings[0].startWeek) || 1;
+  const startWeek = parseInt(props.settings[0].startWeek, 10) || 1;
+  const completedEndWeek = Math.max(startWeek, currentWeek - 1);
 
-  const data = [];
-  const h2hData = [];
-  const summaryData = {};
+  const defaultA = teams[0]?.teamId || 1;
+  const defaultB = teams[1]?.teamId || 2;
+  const [selectedTeams, setSelectedTeams] = useState([defaultA, defaultB]);
 
-  // Filtering out unselected teams
+  const teamA = teams.find((t) => t.teamId === selectedTeams[0]);
+  const teamB = teams.find((t) => t.teamId === selectedTeams[1]);
+
   const filteredData = scoreboardData.filter((row) =>
     selectedTeams.includes(row.teamId)
   );
 
-  // Filtering out the categories
-  const cats = catUtils.categoryDetails.filter((o) => {
-    return catSettings.includes(o.espnId) && o.name !== 'mins';
-  });
+  const cats = catUtils.categoryDetails.filter(
+    (o) => catSettings.includes(o.espnId) && o.name !== 'mins'
+  );
 
-  // Aggregate and compute relevant H2H Data
-  if (!selectedTeams.includes(0)) {
-    for (const teamId of selectedTeams) {
-      const h2hRow = {};
-      h2hRow['rowHeader'] = teams.filter(
-        (team) => team.teamId === teamId
-      )?.[0]?.fullTeamName;
-      for (let week = startWeek; week <= currentWeek; week++) {
-        if (teamId === selectedTeams[0]) {
-          const weekData = filteredData.filter(
-            (o) => o.week === week && o.teamId === teamId
-          )?.[0];
-          const oppWeekData = filteredData.filter(
-            (o) => o.week === week && o.teamId === selectedTeams[1]
-          )?.[0];
-          h2hRow[`week${week}`] = isHomeTeamWinner(weekData, oppWeekData, cats)
-            ? 'Won'
-            : '';
-        } else {
-          h2hRow[`week${week}`] =
-            h2hData[0][`week${week}`] === 'Won' ? '' : 'Won';
-        }
+  const h2hData = [];
+  let winsA = 0;
+  let winsB = 0;
+
+  if (teamA && teamB) {
+    const rowA = {
+      rowHeader: `${teamA.fullTeamName} (${teamA.firstName})`,
+      total: 0,
+    };
+    const rowB = {
+      rowHeader: `${teamB.fullTeamName} (${teamB.firstName})`,
+      total: 0,
+    };
+    for (let week = startWeek; week <= completedEndWeek; week++) {
+      const wA = filteredData.find(
+        (o) => o.week === week && o.teamId === selectedTeams[0]
+      );
+      const wB = filteredData.find(
+        (o) => o.week === week && o.teamId === selectedTeams[1]
+      );
+      const res = calculateMatchup(wA, wB, cats);
+      const aWon = isHomeTeamWinner(wA, wB, cats);
+      rowA[`week${week}`] = aWon ? `Won (${res.homeWins}-${res.awayWins})` : '';
+      rowB[`week${week}`] = !aWon ? `Won (${res.awayWins}-${res.homeWins})` : '';
+      if (aWon) {
+        winsA++;
+        rowA.total++;
+      } else {
+        winsB++;
+        rowB.total++;
       }
-      h2hData.push(h2hRow);
     }
+    h2hData.push(rowA, rowB);
   }
 
-  // Calculating comparison table and summary table
-  if (!selectedTeams.includes(0)) {
+  const data = [];
+  const summaryData = {};
+
+  if (teamA && teamB) {
     for (const cat of cats) {
       const catName = cat.name;
       const display = cat.display;
-      const digits = cat.digits ? cat.digits : 0;
+      const digits = cat.digits === 4 ? 3 : cat.digits || 0;
 
       const allCatValues = [];
-      for (const team of selectedTeams) {
-        const dataRow = {};
-        dataRow['rowHeader'] = display;
-        dataRow['catId'] = catName;
+      for (const tid of selectedTeams) {
+        const tm = teams.find((t) => t.teamId === tid);
+        const dataRow = {
+          rowHeader: display,
+          catId: catName,
+          teamName: tm?.fullTeamName || '',
+        };
+        const rawVals = [];
 
-        filteredData.forEach((row) => {
-          if (row.teamId === team && row.week <= currentWeek - 1) {
-            const dataPoint = row[catName];
-
-            // Setting individual team data
-            dataRow['week' + row.week] = dataPoint?.toFixed(digits);
-
-            // Setting summary data
-            allCatValues.push(dataPoint);
+        for (let week = startWeek; week <= completedEndWeek; week++) {
+          const row = filteredData.find(
+            (r) => r.teamId === tid && r.week === week
+          );
+          if (row && typeof row[catName] === 'number') {
+            dataRow[`week${week}`] = row[catName];
+            rawVals.push(row[catName]);
+            allCatValues.push(row[catName]);
           }
-        });
-        const dataRowValues = Object.values(dataRow).splice(1);
-        const mean = arrayMath.mean(dataRowValues)?.toFixed(digits);
-        const stdev = arrayMath.stdev(dataRowValues)?.toFixed(digits);
-        const min = Math.min(...arrayMath.filterNaN(dataRowValues));
-        const max = Math.max(...arrayMath.filterNaN(dataRowValues));
+        }
 
-        dataRow.mean = mean;
-        dataRow.stdev = stdev;
-        dataRow.min = min;
-        dataRow.max = max;
+        dataRow.digits = digits;
+        dataRow.mean = arrayMath.mean(rawVals);
+        dataRow.stdev = arrayMath.stdev(rawVals);
+        dataRow.min = rawVals.length ? Math.min(...rawVals) : null;
+        dataRow.max = rawVals.length ? Math.max(...rawVals) : null;
         data.push(dataRow);
       }
-      // Calculating summary cat data
+
       summaryData[display] = {
         mean: arrayMath.mean(allCatValues),
         stdev: arrayMath.stdev(allCatValues),
       };
     }
-  }
 
-  // Calculating the wins between teams for each category
-  data.forEach((row) => {
-    row.wins = 0;
-    const filteredCat = data.filter(
-      (o) => o.rowHeader === row.rowHeader && o !== row
+    // Category wins & probabilities
+    const homeHist = filteredData.filter(
+      (d) => d.teamId === selectedTeams[0] && d.week <= completedEndWeek
+    );
+    const awayHist = filteredData.filter(
+      (d) => d.teamId === selectedTeams[1] && d.week <= completedEndWeek
     );
 
-    // Going through the weeks to add wins
-    for (let week = 1; week <= currentWeek; week++) {
-      const weekKey = 'week' + week;
-
-      const allCatValues = filteredCat.map((val) => {
-        return val[weekKey];
-      });
-
-      if (catUtils.determineWinner(row[weekKey], allCatValues, row.catId)) {
-        row.wins = row.wins + 1;
-      }
-    }
-  });
-
-  // Aggregate and compute category win probabilities
-  if (!selectedTeams.includes(0)) {
-    const homeScoreboardData = filteredData.filter(
-      (d) => d.teamId === selectedTeams[0] && d.week < currentWeek
-    );
-    const awayScoreboardData = filteredData.filter(
-      (d) => d.teamId === selectedTeams[1] && d.week < currentWeek
-    );
     for (let i = 0; i < data.length; i += 2) {
-      const catID = data[i].catId;
-      const cat = cats.find((cat) => cat.name === catID);
-      const catHomeData = homeScoreboardData.map((d) => d[catID]);
-      const catAwayData = awayScoreboardData.map((d) => d[catID]);
+      const rA = data[i];
+      const rB = data[i + 1];
+      const cat = cats.find((c) => c.name === rA.catId);
+      let cwA = 0;
+      let cwB = 0;
+      for (let week = startWeek; week <= completedEndWeek; week++) {
+        const va = rA[`week${week}`];
+        const vb = rB[`week${week}`];
+        if (typeof va !== 'number' || typeof vb !== 'number' || va === vb) {
+          continue;
+        }
+        if (cat?.inverse ? va < vb : va > vb) cwA++;
+        else cwB++;
+      }
+      rA.wins = cwA;
+      rB.wins = cwB;
+
       const winProb = getCatWinProbability(
-        catHomeData,
-        catAwayData,
+        homeHist.map((d) => d[rA.catId]),
+        awayHist.map((d) => d[rA.catId]),
         cat?.inverse
       );
       const winPer = Math.round(winProb * 100);
-      data[i]['winPer'] = winPer;
-      data[i + 1]['winPer'] = 100 - winPer;
+      rA.winPer = winPer;
+      rB.winPer = 100 - winPer;
     }
   }
 
-  const isDataLoaded = data.length !== 0 && !selectedTeams.includes(0);
-
-  // Function to handle changing drop down list
-  const handleTeamChange = (e) => {
-    const position = parseInt(e.target.firstChild.text.slice(-1)) - 1;
-    const val = e.target.value;
-
-    const newSelectedTeams = [selectedTeams[0], selectedTeams[1]];
-    newSelectedTeams[position] = parseInt(val);
-
-    if (newSelectedTeams[0] !== newSelectedTeams[1]) {
-      setSelectedTeams(newSelectedTeams);
+  const handleSelect = (idx, rawVal) => {
+    const val = parseInt(rawVal, 10);
+    if (Number.isNaN(val)) return;
+    const next = [...selectedTeams];
+    next[idx] = val;
+    if (next[0] === next[1]) {
+      const alt = teams.find((t) => t.teamId !== val)?.teamId || val;
+      next[idx === 0 ? 1 : 0] = alt;
     }
+    setSelectedTeams(next);
   };
 
+  const handleSwap = () => setSelectedTeams([selectedTeams[1], selectedTeams[0]]);
+
+  const compareInfo =
+    'Select two teams to compare weekly head-to-head categories across completed weeks. Winning values in each pair are highlighted.';
+
   return (
-    <Container>
-      <DropDownList>
-        <DropDown value={selectedTeams[0]} onChange={handleTeamChange}>
-          <option value='' key={0}>
-            Select Team 1
-          </option>
-          {teams.map((o) => {
-            return (
+    <Stack>
+      <HeaderPanel className='zs-panel'>
+        <TooltipHeader title='Compare Teams' info={compareInfo} inline />
+        <Controls>
+          <select
+            className='zs-select'
+            value={selectedTeams[0]}
+            onChange={(e) => handleSelect(0, e.target.value)}
+          >
+            {teams.map((o) => (
               <option value={o.teamId} key={o.teamId}>
-                {o.fullTeamName}
+                {o.fullTeamName} ({o.firstName})
               </option>
-            );
-          })}
-        </DropDown>
-        <DropDown value={selectedTeams[1]} onChange={handleTeamChange}>
-          <option value='' key={0}>
-            Select Team 2
-          </option>
-          {teams.map((o) => {
-            return (
+            ))}
+          </select>
+          <button
+            type='button'
+            className='zs-btn'
+            onClick={handleSwap}
+            title='Swap teams'
+          >
+            ⇄
+          </button>
+          <select
+            className='zs-select'
+            value={selectedTeams[1]}
+            onChange={(e) => handleSelect(1, e.target.value)}
+          >
+            {teams.map((o) => (
               <option value={o.teamId} key={o.teamId}>
-                {o.fullTeamName}
+                {o.fullTeamName} ({o.firstName})
               </option>
-            );
-          })}
-        </DropDown>
-      </DropDownList>
-      {isDataLoaded ? (
-        <TableContainer>
-          <TopTableContainer>
-            <CompareH2HTable
-              data={h2hData}
-              currentWeek={currentWeek - 1}
-              startWeek={startWeek}
-            />
-          </TopTableContainer>
-          <BottomTableContainer>
-            <CompareTable
-              data={data}
-              summaryData={summaryData}
-              currentWeek={currentWeek - 1}
-              startWeek={startWeek}
-            />
-          </BottomTableContainer>
-        </TableContainer>
-      ) : (
-        <br />
-      )}
-    </Container>
+            ))}
+          </select>
+        </Controls>
+      </HeaderPanel>
+
+      {teamA && teamB ? (
+        <>
+          <CompareH2HTable
+            data={h2hData}
+            startWeek={startWeek}
+            endWeek={completedEndWeek}
+            teamAName={teamA.fullTeamName}
+            teamBName={teamB.fullTeamName}
+            winsA={winsA}
+            winsB={winsB}
+          />
+          <CompareTable
+            data={data}
+            summaryData={summaryData}
+            startWeek={startWeek}
+            endWeek={completedEndWeek}
+            teamAName={teamA.fullTeamName}
+            teamBName={teamB.fullTeamName}
+          />
+        </>
+      ) : null}
+    </Stack>
   );
 }
 
-const Container = styled.div`
+const Stack = styled.div`
   display: flex;
   flex-direction: column;
+  gap: 14px;
+`;
 
+const HeaderPanel = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  max-width: 900px;
   width: 100%;
+  margin: 0 auto;
 `;
 
-const DropDownList = styled.div`
+const Controls = styled.div`
   display: flex;
-  flex-direction: row;
-
-  margin: 0.2rem auto;
-  margin-bottom: 1rem;
-`;
-
-const DropDown = styled.select`
-  width: 50%;
-  margin: 0 0.1rem;
-`;
-
-const TableContainer = styled.div`
-  display: table;
-  flex-direction: row;
   flex-wrap: wrap;
-  justify-content: center;
-`;
-
-const TopTableContainer = styled.div`
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  justify-content: center;
-`;
-
-const BottomTableContainer = styled.div`
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  justify-content: center;
+  align-items: center;
+  gap: 8px;
 `;
 
 export default CompareContainer;

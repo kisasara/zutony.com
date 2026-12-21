@@ -6,7 +6,6 @@ import Layout from '../components/Layout';
 import LeagueContext from '../components/LeagueContext';
 import MatchupTablesContainer from '../containers/MatchupTablesContainer';
 import TotalsContainer from '../containers/TotalsContainer';
-import TooltipHeader from '../components/TooltipHeader';
 import LoadingIcon from '../components/LoadingIcon';
 import RotoError from '../components/RotoError';
 
@@ -35,14 +34,6 @@ function Scoreboard(props) {
       typeof scoreboardData === 'string';
   }
 
-  const totalCategoryInfo = `This table calculates the total category record compared to 
-    everyone else regardless of matchup unless the (Only Matchups) checkbox is selected. 
-    Numbers represented are percentages and color coded for better visuals. A weekly 
-    slider range is available to filter specific week ranges.`;
-  const weeklyMatchupInfo = `These tables show the matchup compared to everyone else, 
-    with the scheduled matchup bordered in blue. Filters available to go through 
-    each week or team.`;
-
   return (
     <Layout maxWidth={props.maxWidth}>
       {isLoading ? (
@@ -50,20 +41,12 @@ function Scoreboard(props) {
       ) : isRotoLeague ? (
         <RotoError />
       ) : (
-        <Container maxWidth={props.maxWidth}>
-          <TooltipHeader
-            title='Total Category Record'
-            info={totalCategoryInfo}
-          />
+        <Stack>
           <TotalsContainer
             data={scoreboardData}
             teams={teamData}
             settings={settingsData}
             currentWeek={currentWeek}
-          ></TotalsContainer>
-          <TooltipHeader
-            title='Weekly Matchup Comparisons'
-            info={weeklyMatchupInfo}
           />
           <MatchupTablesContainer
             data={scoreboardData}
@@ -71,22 +54,17 @@ function Scoreboard(props) {
             settings={settingsData}
             currentWeek={currentWeek}
           />
-        </Container>
+        </Stack>
       )}
     </Layout>
   );
 }
 
-const Container = styled.div`
+const Stack = styled.div`
   display: flex;
   flex-direction: column;
+  gap: 16px;
   width: 100%;
-  max-width: ${(props) => props.maxWidth}px;
-  margin: 0 auto;
-
-  @media (max-width: 768px) {
-    flex-direction: column;
-  }
 `;
 
 export default Scoreboard;

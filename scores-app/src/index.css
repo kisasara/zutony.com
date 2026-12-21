@@ -1,17 +1,406 @@
 * {
   margin: 0;
+  box-sizing: border-box;
+}
+
+/* Light Mode — Lighter Blue Accent + Very Light Grey Table Neutral Cells */
+:root,
+body.mode-light {
+  --bg: #eef2f6;
+  --surface: #ffffff;
+  --surface-2: #f1f5f9;
+  --nav-bg: #ffffff;
+  --border: #cbd5e1;
+  --border-soft: #e2e8f0;
+  --tbl-outer: #64748b;
+  --text: #0f172a;
+  --text-2: #1e293b;
+  --muted: #334155;
+  --row-hover: #eff6ff;
+  --zebra: #f8fafc;
+  --accent: #3b82f6;
+  --accent-soft: #dbeafe;
+  --accent-text: #1d4ed8;
+  --good-bg: #dcfce7;
+  --good-text: #14532d;
+  --bad-bg: #fee2e2;
+  --bad-text: #991b1b;
+  --fa-bg: #dbeafe;
+  --fa-text: #1e40af;
+  --dt-th-bg: #e2e8f0;
+  --dt-th-border: #cbd5e1;
+  --dt-neut-bg: #f4f6f9;
+  --dt-neut-alt: #eef2f6;
+  --dt-grid: #dce3ec;
+  --dt-pair-border: #94a3b8;
+  --dt-sep-bg: #64748b;
+  --dt-sel-bg: #dbeafe;
+}
+
+/* Dark Mode — Red / Pink Accent + Deep BG so light tables pop clearly */
+body.mode-dark {
+  --bg: #0c0d11;
+  --surface: #171921;
+  --surface-2: #1f222d;
+  --nav-bg: #15171f;
+  --border: #3a3f52;
+  --border-soft: #262936;
+  --tbl-outer: #e2e8f0;
+  --text: #f8fafc;
+  --text-2: #f1f5f9;
+  --muted: #cbd5e1;
+  --row-hover: #252936;
+  --zebra: #1b1e28;
+  --accent: #fb7185;
+  --accent-soft: rgba(244, 63, 94, 0.22);
+  --accent-text: #fda4af;
+  --good-bg: rgba(34, 197, 94, 0.24);
+  --good-text: #86efac;
+  --bad-bg: rgba(244, 63, 94, 0.28);
+  --bad-text: #fecdd3;
+  --fa-bg: rgba(251, 113, 133, 0.24);
+  --fa-text: #ffe4e6;
+  --dt-th-bg: #cbd5e1;
+  --dt-th-border: #94a3b8;
+  --dt-neut-bg: #e2e8f0;
+  --dt-neut-alt: #f1f5f9;
+  --dt-grid: #ffffff;
+  --dt-pair-border: #334155;
+  --dt-sep-bg: #0f172a;
+  --dt-sel-bg: #dbeafe;
 }
 
 body {
   margin: 0;
   padding-inline-start: 0;
-  background: #000;
-  color: #fff;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
-    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
-    sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.4;
+  font-weight: 400;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  transition: background 0.15s, color 0.15s;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.subtext {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+/* Sharp 0° top-accent panel */
+.zs-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--accent);
+  border-radius: 0;
+}
+
+/* Rounded card frame (Matchup grid, comparison cards, profile card) */
+.zs-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.zs-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.zs-card-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* Responsive table width: full width on smaller screens, natural fit on wide desktop */
+.zs-fit-desktop {
+  width: 100%;
+}
+@media (min-width: 1024px) {
+  .zs-fit-desktop {
+    width: fit-content;
+    max-width: 100%;
+    margin-left: auto;
+    margin-right: auto;
+  }
+}
+
+/* Shared form controls */
+.zs-select,
+.zs-input,
+.zs-btn {
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  font-family: inherit;
+  border-radius: 0;
+  outline: none;
+}
+
+.zs-select,
+.zs-btn {
+  cursor: pointer;
+}
+
+.zs-btn:hover {
+  border-color: var(--accent);
+}
+
+/* Crisp Heatmap Data Table (Scoreboard, Matchups, Teams, Compare, Draft) */
+.zs-tbl-frame {
+  border: 1.5px solid var(--tbl-outer);
+  overflow-x: auto;
+  background: #ffffff;
+}
+body.mode-light .zs-tbl-frame {
+  border: 1px solid var(--border);
+}
+
+.zs-tbl-frame-inner {
+  border-top: 1px solid var(--tbl-outer);
+  overflow-x: auto;
+  background: #ffffff;
+}
+body.mode-light .zs-tbl-frame-inner {
+  border-top: 0;
+}
+
+table.zs-dt {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  font-weight: 400;
+  background: #ffffff;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+table.zs-dt th {
+  background: var(--dt-th-bg);
+  color: #0f172a;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4.5px 5px;
+  border-bottom: 1.5px solid var(--dt-th-border);
+  border-right: 1px solid var(--dt-grid);
+  text-align: center;
+  user-select: none;
+}
+
+table.zs-dt td {
+  padding: 3.5px 4.5px;
+  border-bottom: 1px solid var(--dt-grid);
+  border-right: 1px solid var(--dt-grid);
+  text-align: center;
+  font-weight: 400;
+  color: #0f172a;
+}
+
+table.zs-dt th:last-child,
+table.zs-dt td:last-child {
+  border-right: 0;
+}
+
+table.zs-dt tr:last-child td {
+  border-bottom: 0;
+}
+
+table.zs-dt th.l,
+table.zs-dt td.l {
+  text-align: left;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+table.zs-dt th.sortable {
+  cursor: pointer;
+}
+
+table.zs-dt tr.clickable {
+  cursor: pointer;
+}
+
+table.zs-dt tr.clickable:hover td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+table.zs-dt tr.sched td {
+  border-top: 2.5px dashed #1d4ed8 !important;
+  border-bottom: 2.5px dashed #1d4ed8 !important;
+}
+table.zs-dt tr.sched td:first-child {
+  border-left: 2.5px dashed #1d4ed8 !important;
+}
+table.zs-dt tr.sched td:last-child {
+  border-right: 2.5px dashed #1d4ed8 !important;
+}
+
+table.zs-dt tr.pair-end td {
+  border-bottom: 2px solid var(--dt-pair-border);
+}
+table.zs-dt tr:last-child.pair-end td {
+  border-bottom: 0;
+}
+
+table.zs-dt tr.round-end td {
+  border-bottom: 2.5px solid #e11d48;
+}
+table.zs-dt tr:last-child.round-end td {
+  border-bottom: 0;
+}
+
+/* Dark/Light Themed Player Table (Home & Players) */
+table.zs-pl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  line-height: 1.2;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+table.zs-pl th {
+  text-align: right;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+  background: var(--surface-2);
+  padding: 6px 6px;
+  border-bottom: 1.5px solid var(--border);
+  user-select: none;
+}
+
+table.zs-pl th.sortable {
+  cursor: pointer;
+}
+
+table.zs-pl td {
+  text-align: right;
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--border-soft);
+  color: var(--text-2);
+  font-weight: 400;
+  vertical-align: middle;
+}
+
+table.zs-pl th.l,
+table.zs-pl td.l {
+  text-align: left;
+  padding-left: 8px;
+}
+
+table.zs-pl tbody tr:nth-child(even) td {
+  background: var(--zebra);
+}
+
+table.zs-pl tbody tr.clickable {
+  cursor: pointer;
+}
+
+table.zs-pl tbody tr.clickable:hover td {
+  background: var(--row-hover);
+}
+
+table.zs-pl tbody tr.sel td {
+  background: var(--accent-soft);
+}
+
+table.zs-pl tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+/* Game Score pills & Z-score tints */
+.zs-pill {
+  display: inline-block;
+  min-width: 42px;
+  text-align: center;
+  padding: 1.5px 5px;
+  font-weight: 600;
+  font-size: 11.5px;
+}
+.zs-pill-g {
+  background: var(--good-bg);
+  color: var(--good-text);
+}
+.zs-pill-r {
+  background: var(--bad-bg);
+  color: var(--bad-text);
+}
+.zs-pill-b {
+  background: var(--fa-bg);
+  color: var(--fa-text);
+}
+
+.z-pos-hi {
+  background: rgba(34, 197, 94, 0.28);
+  color: var(--good-text);
+  font-weight: 500;
+}
+.z-pos-lo {
+  background: rgba(34, 197, 94, 0.13);
+  color: var(--good-text);
+}
+.z-neg-hi {
+  background: rgba(244, 63, 94, 0.3);
+  color: var(--bad-text);
+  font-weight: 500;
+}
+.z-neg-lo {
+  background: rgba(244, 63, 94, 0.14);
+  color: var(--bad-text);
+}
+.z-zero {
+  color: var(--muted);
+}
+
+body.mode-light .z-pos-hi {
+  background: #bbf7d0;
+  color: #14532d;
+}
+body.mode-light .z-pos-lo {
+  background: #dcfce7;
+  color: #166534;
+}
+body.mode-light .z-neg-hi {
+  background: #fecaca;
+  color: #7f1d1d;
+}
+body.mode-light .z-neg-lo {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.zs-plink {
+  color: var(--text);
+  font-weight: 500;
+  cursor: pointer;
+}
+.zs-plink:hover {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 code {

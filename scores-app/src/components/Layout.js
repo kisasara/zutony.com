@@ -1,15 +1,13 @@
 import React from 'react';
+import styled from 'styled-components';
 import NavBar from './NavBar';
 import Footer from './Footer';
-
-import styled from 'styled-components';
 
 function Layout(props) {
   return (
     <Container>
-      <NavBar maxWidth={props.maxWidth} isError={props.isError}/>
-      <Border />
-      <Children >{props.children}</Children>
+      <NavBar isError={props.isError} />
+      <Main>{props.children}</Main>
       <Footer />
     </Container>
   );
@@ -22,17 +20,16 @@ const Container = styled.div`
   min-height: 100vh;
 `;
 
-const Border = styled.div`
-  min-height: 2px;
-  height: 2px;
-  width: 100%;
-  margin: 0;
-  background: #fff;
-`;
-
-const Children = styled.div`
+const Main = styled.main`
   flex-grow: 1;
   width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 16px 20px 0 20px;
+
+  @media (max-width: 640px) {
+    padding: 12px 12px 0 12px;
+  }
 `;
 
 export default Layout;

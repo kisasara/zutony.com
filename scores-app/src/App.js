@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Switch, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from 'react-query';
 
@@ -8,11 +8,12 @@ import Matchups from './pages/Matchups';
 import Scoreboard from './pages/Scoreboard';
 import Compare from './pages/Compare';
 import DraftRecap from './pages/DraftRecap';
+import Players from './pages/Players';
 import Error from './pages/Error';
 import LeagueContext from './components/LeagueContext';
 import { fetchDynamo, fetchFirebase } from './utils/webAPI';
 
-const maxWidth = 1200;
+const maxWidth = 1280;
 
 const defaultLeagueId = '478.l.106209';
 const defaultLeagueYear = 2027;
@@ -48,11 +49,24 @@ function App() {
     defaultLeagueYear,
   ]);
   const [showLeagueModal, setShowLeagueModal] = useState(false);
+  const [isDark, setIsDark] = useState(() => {
+    const saved = localStorage.getItem('zutony_scores_theme');
+    return saved ? saved === 'dark' : true;
+  });
+
+  useEffect(() => {
+    document.body.classList.remove('mode-dark', 'mode-light');
+    document.body.classList.add(isDark ? 'mode-dark' : 'mode-light');
+    localStorage.setItem('zutony_scores_theme', isDark ? 'dark' : 'light');
+  }, [isDark]);
+
+  const toggleTheme = () => setIsDark((prev) => !prev);
 
   const contextValue = {
     defaultLeagueYear: defaultLeagueYear,
     leagueState: [leagueKey, setLeagueKey],
     modalState: [showLeagueModal, setShowLeagueModal],
+    themeState: [isDark, toggleTheme],
   };
 
   const status = queryClient.getQueryState(leagueKey);
@@ -92,6 +106,10 @@ function App() {
           <Route
             path='/draftrecap'
             render={(props) => <DraftRecap {...props} maxWidth={maxWidth} />}
+          />
+          <Route
+            path='/players'
+            render={(props) => <Players {...props} maxWidth={maxWidth} />}
           />
           <Route render={(props) => <Error {...props} maxWidth={maxWidth} />} />
         </Switch>
