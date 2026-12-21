@@ -819,6 +819,18 @@ def main() -> int:
     raw_league_id = os.environ.get("YAHOO_LEAGUE_ID", "106209").strip()
     league_id = raw_league_id.split(".l.")[-1]
     output_dir = Path(os.environ.get("OUTPUT_DIR", "scores/data"))
+    force_full_sync = os.environ.get("FORCE_FULL_SYNC", "").strip().lower() in ("1", "true", "yes")
+    league_key = f"478.l.{league_id}"
+
+    existing_league: dict[str, Any] = {}
+    league_path = output_dir / "league.json"
+    if not force_full_sync and league_path.exists():
+        try:
+            loaded = json.loads(league_path.read_text(encoding="utf-8"))
+            if loaded.get("leagueId") == league_key:
+                existing_league = loaded
+        except Exception:
+            existing_league = {}
 
     session = requests.Session()
 
@@ -831,8 +843,15 @@ def main() -> int:
 
     name_to_team_id = {t["fullTeamName"]: t["teamId"] for t in teams}
 
-    # Fetch all team rosters concurrently
+    # Seed Yahoo playerId -> name map from existing cached players (covers dropped draftees)
     yahoo_id_to_name: dict[str, str] = {}
+    for p in existing_league.get("players") or []:
+        pid = str(p.get("playerId", ""))
+        pname = p.get("playerName", "")
+        if pid and not pid.startswith("espn_") and pname:
+            yahoo_id_to_name[pid] = strip_character_accents(pname)
+
+    # Fetch all team rosters concurrently
     roster_rows: list[dict[str, Any]] = []
     with ThreadPoolExecutor(max_workers=6) as pool:
         futs = {
@@ -849,36 +868,63 @@ def main() -> int:
             roster_rows.extend(rows)
             yahoo_id_to_name.update(names)
 
-    # Fetch draft results
-    draft_html = yahoo_fetch_html(
-        session, f"https://basketball.fantasysports.yahoo.com/nba/{league_id}/draftresults"
-    )
-    draft_rows, draft_names = parse_draft_results(draft_html, name_to_team_id)
-    yahoo_id_to_name.update(draft_names)
-    print(f"Fetched {len(roster_rows)} roster entries and {len(draft_rows)} draft picks.")
+    # Reuse cached draft results if already saved (draft never changes mid-season)
+    cached_draft = existing_league.get("draft") or []
+    if cached_draft and not force_full_sync:
+        draft_rows = cached_draft
+        print(f"Fetched {len(roster_rows)} roster entries; reused {len(draft_rows)} cached draft picks.")
+    else:
+        draft_html = yahoo_fetch_html(
+            session, f"https://basketball.fantasysports.yahoo.com/nba/{league_id}/draftresults"
+        )
+        draft_rows, draft_names = parse_draft_results(draft_html, name_to_team_id)
+        yahoo_id_to_name.update(draft_names)
+        print(f"Fetched {len(roster_rows)} roster entries and {len(draft_rows)} draft picks.")
 
-    # Fetch weekly matchups for weeks 1..current_week
-    all_pairs: list[tuple[int, int, int]] = []
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        futs = [
-            pool.submit(fetch_week_matchup_pairs, session, league_id, w)
-            for w in range(1, current_week + 1)
-        ]
-        for fut in as_completed(futs):
-            all_pairs.extend(fut.result())
+    # Reuse cached finalized weeks (< current_week - 1); always refresh current_week & current_week - 1
+    cached_by_week: dict[int, list[dict[str, Any]]] = {}
+    for row in existing_league.get("scoreboard") or []:
+        w = int(row.get("week", 0))
+        if w > 0:
+            cached_by_week.setdefault(w, []).append(row)
 
-    all_pairs.sort()
     scoreboard_rows: list[dict[str, Any]] = []
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        futs = [
-            pool.submit(parse_matchup_page, session, league_id, w, m1, m2)
-            for w, m1, m2 in all_pairs
-        ]
-        for fut in as_completed(futs):
-            scoreboard_rows.extend(fut.result())
+    weeks_to_fetch: list[int] = []
+    cached_weeks: list[int] = []
+    for w in range(1, current_week + 1):
+        rows_w = cached_by_week.get(w, [])
+        is_finalized = w < current_week - 1
+        has_complete_data = len(rows_w) == len(teams) and any(r.get("pts", 0) > 0 for r in rows_w)
+        if not force_full_sync and is_finalized and has_complete_data:
+            scoreboard_rows.extend(rows_w)
+            cached_weeks.append(w)
+        else:
+            weeks_to_fetch.append(w)
+
+    all_pairs: list[tuple[int, int, int]] = []
+    if weeks_to_fetch:
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            futs = [
+                pool.submit(fetch_week_matchup_pairs, session, league_id, w)
+                for w in weeks_to_fetch
+            ]
+            for fut in as_completed(futs):
+                all_pairs.extend(fut.result())
+
+        all_pairs.sort()
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            futs = [
+                pool.submit(parse_matchup_page, session, league_id, w, m1, m2)
+                for w, m1, m2 in all_pairs
+            ]
+            for fut in as_completed(futs):
+                scoreboard_rows.extend(fut.result())
 
     scoreboard_rows.sort(key=lambda r: (r["week"], r["teamId"]))
-    print(f"Fetched {len(scoreboard_rows)} team-week scoreboard rows across {current_week} weeks.")
+    print(
+        f"Scoreboard: {len(scoreboard_rows)} rows "
+        f"(cached weeks {cached_weeks}, fetched weeks {weeks_to_fetch})."
+    )
 
     # Fetch ESPN public NBA stats & schedule
     season_year = espn_get_current_season_year()
@@ -897,7 +943,6 @@ def main() -> int:
     unrostered_daily = build_unrostered_daily(espn_daily_df, yahoo_id_to_name, rosters_df)
 
     updated_at = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
-    league_key = f"478.l.{league_id}"
 
     league_payload = {
         "leagueId": league_key,

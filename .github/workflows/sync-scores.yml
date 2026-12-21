@@ -5,6 +5,12 @@ on:
     # Run every 2 hours (UTC)
     - cron: '0 */2 * * *'
   workflow_dispatch:
+    inputs:
+      force_full_sync:
+        description: 'Re-fetch all historical weeks and draft results (bypass cache)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -30,6 +36,7 @@ jobs:
         env:
           YAHOO_LEAGUE_ID: '106209'
           OUTPUT_DIR: scores/data
+          FORCE_FULL_SYNC: ${{ inputs.force_full_sync && '1' || '0' }}
         run: python3 scripts/sync_scores.py
 
       - name: Commit updated league data
