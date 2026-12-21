@@ -1,23 +1,21 @@
 #!/usr/bin/env python3
-"""Sync Yahoo Fantasy Basketball league data ('ur mom') + ESPN public NBA stats
+"""Sync public Yahoo Fantasy Basketball league ('ur mom', 106209) + ESPN public NBA stats
 into static JSON files for zutony.com/scores.
 
-Adapted from E-Feng/FantasyBBallAnalytics (Apache-2.0) for single-league static hosting.
+Works completely standalone with ZERO OAuth/API secrets as long as the Yahoo league
+is set to "Publicly Viewable".
 
-Environment variables:
-  YAHOO_CLIENT_ID       Yahoo Developer App Client ID (required)
-  YAHOO_CLIENT_SECRET   Yahoo Developer App Client Secret (required)
-  YAHOO_REFRESH_TOKEN   Yahoo OAuth2 refresh token (required)
-  YAHOO_LEAGUE_ID       Numeric Yahoo league ID or full key (default: 106209)
-  OUTPUT_DIR            Output directory for JSON files (default: scores/data)
+Adapted from E-Feng/FantasyBBallAnalytics (Apache-2.0) for single-league static hosting.
 """
 
 from __future__ import annotations
 
+import html
 import json
 import os
-import sys
+import re
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -51,69 +49,12 @@ THREE_ATT = "18"
 FG_PER = "19"
 FT_PER = "20"
 THREE_PER = "21"
-AST_TO_R = "35"
-DDS = "37"
-TDS = "38"
 MINS = "40"
 
 SEASON = "0"
 LAST7 = "1"
 LAST15 = "2"
 LAST30 = "3"
-
-# Yahoo API stat IDs
-MINS_Y = "2"
-FG_ATT_Y = "3"
-FG_MADE_Y = "4"
-FG_PER_Y = "5"
-FG_DISP_Y = "9004003"
-FT_ATT_Y = "6"
-FT_MADE_Y = "7"
-FT_PER_Y = "8"
-FT_DISP_Y = "9007006"
-THREE_ATT_Y = "9"
-THREES_Y = "10"
-THREE_PER_Y = "11"
-PTS_Y = "12"
-OREBS_Y = "13"
-DREBS_Y = "14"
-REBS_Y = "15"
-ASTS_Y = "16"
-STLS_Y = "17"
-BLKS_Y = "18"
-TOS_Y = "19"
-AST_TO_R_Y = "20"
-PFS_Y = "21"
-DQS_Y = "22"
-TECHS_Y = "23"
-EJS_Y = "24"
-FLAGS_Y = "25"
-DDS_Y = "27"
-TDS_Y = "28"
-
-STAT_IDS_MAP_TO_ESPN = {
-    MINS_Y: MINS,
-    FG_DISP_Y: -1,
-    FG_ATT_Y: FG_ATT,
-    FG_PER_Y: FG_PER,
-    FT_DISP_Y: -1,
-    FT_ATT_Y: FT_ATT,
-    FT_PER_Y: FT_PER,
-    THREES_Y: THREES,
-    THREE_ATT_Y: THREE_ATT,
-    THREE_PER_Y: THREE_PER,
-    PTS_Y: PTS,
-    OREBS_Y: OREBS,
-    DREBS_Y: DREBS,
-    REBS_Y: REBS,
-    ASTS_Y: ASTS,
-    STLS_Y: STLS,
-    BLKS_Y: BLKS,
-    TOS_Y: TOS,
-    AST_TO_R_Y: AST_TO_R,
-    DDS_Y: DDS,
-    TDS_Y: TDS,
-}
 
 SLOT_IDS_MAP_TO_ESPN = {
     "PG": 0,
@@ -137,11 +78,59 @@ ESPN_PRO_TEAM_TO_NBA = {
     30: "CHA",
 }
 
-YAHOO_BASE_URL = "https://fantasysports.yahooapis.com/fantasy/v2/{}?format=json_f"
 ESPN_BASE_URL = (
     "https://lm-api-reads.fantasy.espn.com/apis/v3/games/fba/seasons/{}/segments/0/leagues/{}"
 )
 ESPN_DATA_FETCH_LEAGUE_ID = "1978554631"
+
+YAHOO_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+    )
+}
+
+# Standard 9-cat + MINS for ur mom league
+DEFAULT_CATEGORY_IDS = [
+    int(MINS),
+    int(FG_PER),
+    int(FT_PER),
+    int(THREES),
+    int(PTS),
+    int(REBS),
+    int(ASTS),
+    int(STLS),
+    int(BLKS),
+    int(TOS),
+]
+
+DEFAULT_LINEUP_SLOT_COUNTS = {
+    "0": 1, "1": 1, "5": 1, "2": 1, "3": 1, "6": 1, "4": 2, "11": 2, "12": 3, "13": 3
+}
+
+# Name normalization overrides between Yahoo and ESPN
+NAME_ALIASES = {
+    "alex sarr": "alexandre sarr",
+    "nic claxton": "nicolas claxton",
+    "cam thomas": "cameron thomas",
+    "herb jones": "herbert jones",
+    "trey murphy": "trey murphy iii",
+    "gary trent": "gary trent jr",
+    "jabari smith": "jabari smith jr",
+    "jaime jaquez": "jaime jaquez jr",
+    "jaren jackson": "jaren jackson jr",
+    "kelly oubre": "kelly oubre jr",
+    "kenyon martin": "kj martin",
+    "michael porter": "michael porter jr",
+    "wendell carter": "wendell carter jr",
+    "tim hardaway": "tim hardaway jr",
+    "derrick jones": "derrick jones jr",
+    "dereck lively": "dereck lively ii",
+    "gary payton": "gary payton ii",
+    "robert williams": "robert williams iii",
+    "ron holland": "ronald holland ii",
+    "gg jackson": "gg jackson ii",
+}
 
 
 # ---------------------------------------------------------------------------
@@ -154,7 +143,13 @@ def strip_character_accents(value: str) -> str:
 
 
 def normalize_name(name: str) -> str:
-    return strip_character_accents(name).replace(".", "").strip()
+    s = strip_character_accents(html.unescape(name)).replace(".", "").strip().lower()
+    s = re.sub(r"\s+", " ", s)
+    return NAME_ALIASES.get(s, s)
+
+
+def strip_tags(raw: str) -> str:
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", raw))).strip()
 
 
 def calculate_gamescore(player: dict[str, Any]) -> float | None:
@@ -189,22 +184,9 @@ def format_stats(data: dict[str, Any]) -> dict[str, float]:
     return formatted
 
 
-def map_yahoo_positions_to_espn(positions: Any) -> list[int]:
-    if isinstance(positions, (dict, str)):
-        positions = [positions]
-    slot_ids: list[int] = []
-    for pos in positions or []:
-        if isinstance(pos, dict):
-            pos = pos.get("position")
-        slot_id = SLOT_IDS_MAP_TO_ESPN.get(pos, -1)
-        if 0 <= slot_id <= 4 and slot_id not in slot_ids:
-            slot_ids.append(slot_id)
-    return slot_ids
-
-
 def make_team_abbrev(name: str, team_id: int) -> str:
     letters = "".join(ch for ch in name.upper() if ch.isalnum())
-    return (letters[:4] if letters else f"T{team_id:02d}")
+    return letters[:4] if letters else f"T{team_id:02d}"
 
 
 def clean_records(df: pd.DataFrame) -> list[dict[str, Any]]:
@@ -214,262 +196,288 @@ def clean_records(df: pd.DataFrame) -> list[dict[str, Any]]:
     return [{k: v for k, v in row.items() if v == v} for row in raw]
 
 
-# ---------------------------------------------------------------------------
-# Yahoo API
-# ---------------------------------------------------------------------------
-
-def refresh_yahoo_access_token(
-    client_id: str, client_secret: str, refresh_token: str
-) -> str:
-    payload = {
-        "client_id": client_id,
-        "grant_type": "refresh_token",
-        "redirect_uri": "oob",
-        "refresh_token": refresh_token,
-    }
-    if client_secret:
-        payload["client_secret"] = client_secret
-
-    res = requests.post(
-        "https://api.login.yahoo.com/oauth2/get_token",
-        headers={"Content-Type": "application/x-www-form-urlencoded"},
-        data=payload,
-        timeout=30,
-    )
-    if res.status_code != 200:
-        raise RuntimeError(f"Yahoo OAuth token refresh failed ({res.status_code}): {res.text}")
-    return res.json()["access_token"]
-
-
-def yahoo_get(access_token: str, path: str) -> dict[str, Any]:
-    url = YAHOO_BASE_URL.format(path.rstrip("/"))
-    res = requests.get(url, headers={"Authorization": f"Bearer {access_token}"}, timeout=30)
-    if res.status_code != 200:
-        raise RuntimeError(f"Yahoo API request failed for {path} ({res.status_code}): {res.text}")
-    return res.json()
-
-
-def resolve_yahoo_league_key(access_token: str, raw_league_id: str) -> tuple[str, int]:
-    """Return (league_key, espn_season_year), e.g. ('478.l.106209', 2027)."""
-    if ".l." in raw_league_id:
-        data = yahoo_get(access_token, f"league/{raw_league_id}")
-        season = int(data["fantasy_content"]["league"]["season"])
-        return raw_league_id, season + 1
-
-    game_data = yahoo_get(access_token, "game/nba")
-    game = game_data["fantasy_content"]["game"]
-    game_key = str(game["game_key"])
-    season = int(game["season"])
-    return f"{game_key}.l.{raw_league_id}", season + 1
-
-
-def fetch_yahoo_player_map(access_token: str, league_key: str) -> pd.DataFrame:
-    players_data: list[dict[str, str]] = []
-    start = 0
-    step = 25
-    while True:
-        try:
-            data = yahoo_get(access_token, f"league/{league_key}/players;start={start}")
-        except RuntimeError:
-            break
-        players = data.get("fantasy_content", {}).get("league", {}).get("players") or []
-        if not players:
-            break
-        for entry in players:
-            player = entry["player"]
-            players_data.append(
-                {
-                    "playerId": str(player["player_id"]),
-                    "playerName": strip_character_accents(player["name"]["full"]),
-                }
-            )
-        if len(players) < step:
-            break
-        start += step
-    return pd.DataFrame.from_records(players_data)
-
-
-# ---------------------------------------------------------------------------
-# Yahoo Transformers
-# ---------------------------------------------------------------------------
-
-def transform_yahoo_settings(data: dict[str, Any]) -> pd.DataFrame:
-    league = data["fantasy_content"]["league"]
-    row: dict[str, Any] = {
-        "isActive": not bool(league.get("is_finished", 0)),
-        "startWeek": int(league.get("start_week", 1)),
-        "currentWeek": int(league.get("current_week", 1)),
-        "scoringType": league.get("scoring_type", "head"),
-        "categoryIds": [int(MINS)],
-    }
-
-    for stat_entry in league["settings"]["stat_categories"]["stats"]:
-        stat = stat_entry["stat"]
-        stat_id = str(stat["stat_id"])
-        espn_id = int(STAT_IDS_MAP_TO_ESPN.get(stat_id, -1))
-        if espn_id >= 0:
-            row["categoryIds"].append(espn_id)
-
-    roster_positions = league.get("settings", {}).get("roster_positions") or []
-    lineup_slot_counts: dict[str, int] = {}
-    for pos_entry in roster_positions:
-        rp = pos_entry.get("roster_position", pos_entry)
-        slot_id = SLOT_IDS_MAP_TO_ESPN.get(rp.get("position"))
-        if slot_id is not None:
-            key = str(slot_id)
-            lineup_slot_counts[key] = lineup_slot_counts.get(key, 0) + int(rp.get("count", 0))
-    if lineup_slot_counts:
-        row["lineupSlotCounts"] = lineup_slot_counts
-
-    return pd.DataFrame.from_records([row])
-
-
-def transform_yahoo_teams(data: dict[str, Any]) -> pd.DataFrame:
-    rows: list[dict[str, Any]] = []
-    for entry in data["fantasy_content"]["league"]["teams"]:
-        team = entry["team"]
-        team_id = int(team["team_id"])
-        standings = team.get("team_standings", {})
-        outcomes = standings.get("outcome_totals", {})
-        managers = team.get("managers") or []
-        nickname = managers[0]["manager"].get("nickname", "") if managers else ""
-        rows.append(
-            {
-                "teamId": team_id,
-                "fullTeamName": team["name"],
-                "abbrev": make_team_abbrev(team["name"], team_id),
-                "seed": int(standings.get("rank") or 0),
-                "wins": int(outcomes.get("wins", 0) or 0),
-                "losses": int(outcomes.get("losses", 0) or 0),
-                "firstName": nickname,
-                "lastName": "",
-            }
-        )
-    return pd.DataFrame.from_records(rows)
-
-
-def transform_yahoo_rosters(data: dict[str, Any]) -> pd.DataFrame:
-    rows: list[dict[str, Any]] = []
-    for entry in data["fantasy_content"]["league"]["teams"]:
-        team = entry["team"]
-        team_id = int(team["team_id"])
-        for player_entry in team.get("roster", {}).get("players") or []:
-            player = player_entry["player"]
-            selected_pos = player.get("selected_position", {}).get("position", "BN")
-            rows.append(
-                {
-                    "teamId": team_id,
-                    "playerId": str(player["player_id"]),
-                    "lineupSlotId": SLOT_IDS_MAP_TO_ESPN.get(selected_pos, 12),
-                    "eligibleSlots": map_yahoo_positions_to_espn(
-                        player.get("eligible_positions")
-                    ),
-                    "acquisitionType": "",
-                }
-            )
-    return pd.DataFrame.from_records(rows)
-
-
 def _safe_int(val: Any) -> int:
-    if val in (None, "", "-"):
+    if val in (None, "", "-", "--"):
         return 0
     return int(float(val))
 
 
 def _safe_float(val: Any) -> float:
-    if val in (None, "", "-"):
+    if val in (None, "", "-", "--"):
         return 0.0
     return float(val)
 
 
-def transform_yahoo_scoreboard(data: dict[str, Any]) -> pd.DataFrame:
-    rows: list[dict[str, Any]] = []
-    league = data["fantasy_content"]["league"]
-    for match_entry in league.get("scoreboard", {}).get("matchups") or []:
-        matchup = match_entry["matchup"]
-        week = int(matchup["week"])
-        teams = matchup.get("teams") or []
-        if len(teams) < 2:
+def _parse_made_att(val: str) -> tuple[int, int]:
+    if not val or "/" not in val:
+        return 0, 0
+    parts = val.split("/", 1)
+    return _safe_int(parts[0]), _safe_int(parts[1])
+
+
+def yahoo_fetch_html(session: requests.Session, url: str) -> str:
+    res = session.get(url, headers=YAHOO_HEADERS, timeout=30)
+    res.raise_for_status()
+    if "login.yahoo.com" in res.url:
+        raise RuntimeError(
+            f"Yahoo redirected {url} to login. Make sure the league is set to Publicly Viewable."
+        )
+    return res.text
+
+
+# ---------------------------------------------------------------------------
+# Public Yahoo League Scrapers
+# ---------------------------------------------------------------------------
+
+def parse_standings_and_week(home_html: str, league_id: str) -> tuple[list[dict[str, Any]], int, str]:
+    title_m = re.search(r"<title[^>]*>(.*?)</title>", home_html, re.S | re.I)
+    league_name = "ur mom"
+    if title_m:
+        raw_title = html.unescape(title_m.group(1)).split("|")[0].strip()
+        if raw_title:
+            league_name = raw_title
+
+    week_m = re.search(rf"/nba/{re.escape(league_id)}/matchup\?week=(\d+)", home_html)
+    current_week = int(week_m.group(1)) if week_m else 1
+
+    table_m = re.search(
+        r'<table[^>]*id="standingstable"[^>]*>(.*?)</table>', home_html, re.S | re.I
+    )
+    if not table_m:
+        raise RuntimeError("Could not find #standingstable on Yahoo league page.")
+
+    teams: list[dict[str, Any]] = []
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", table_m.group(1), re.S | re.I):
+        link_m = re.search(rf'href="[^"]*/nba/{re.escape(league_id)}/(\d+)"', tr)
+        if not link_m:
             continue
-        team_id_1 = int(teams[0]["team"]["team_id"])
-        team_id_2 = int(teams[1]["team"]["team_id"])
-        winner_team_key = matchup.get("winner_team_key")
+        team_id = int(link_m.group(1))
+        cells = [strip_tags(td) for td in re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", tr, re.S | re.I)]
+        if len(cells) < 3:
+            continue
+        seed = _safe_int(re.sub(r"\D", "", cells[0]))
+        team_name = cells[1]
+        wlt = cells[2].split("-")
+        wins = _safe_int(wlt[0]) if len(wlt) >= 1 else 0
+        losses = _safe_int(wlt[1]) if len(wlt) >= 2 else 0
 
-        for team_entry in teams:
-            team = team_entry["team"]
-            team_id = int(team["team_id"])
-            stats = team.get("team_stats", {}).get("stats") or []
-            stats_dict = {str(s["stat"]["stat_id"]): s["stat"]["value"] for s in stats}
-
-            if winner_team_key:
-                won = team.get("team_key") == winner_team_key
-            else:
-                won = float(team.get("win_probability", 0) or 0) > 0.5
-
-            row: dict[str, Any] = {
-                "week": week,
+        teams.append(
+            {
                 "teamId": team_id,
-                "awayId": team_id_1 if team_id == team_id_2 else team_id_2,
-                "won": won,
-                "fgMade": _safe_int(stats_dict.get(FG_MADE_Y)),
-                "fgAtt": _safe_int(stats_dict.get(FG_ATT_Y)),
-                "fgPer": _safe_float(stats_dict.get(FG_PER_Y)),
-                "ftMade": _safe_int(stats_dict.get(FT_MADE_Y)),
-                "ftAtt": _safe_int(stats_dict.get(FT_ATT_Y)),
-                "ftPer": _safe_float(stats_dict.get(FT_PER_Y)),
-                "threes": _safe_int(stats_dict.get(THREES_Y)),
-                "orebs": _safe_int(stats_dict.get(OREBS_Y)),
-                "drebs": _safe_int(stats_dict.get(DREBS_Y)),
-                "rebs": _safe_int(stats_dict.get(REBS_Y)),
-                "asts": _safe_int(stats_dict.get(ASTS_Y)),
-                "stls": _safe_int(stats_dict.get(STLS_Y)),
-                "blks": _safe_int(stats_dict.get(BLKS_Y)),
-                "tos": _safe_int(stats_dict.get(TOS_Y)),
-                "dqs": _safe_int(stats_dict.get(DQS_Y)),
-                "ejs": _safe_int(stats_dict.get(EJS_Y)),
-                "flags": _safe_int(stats_dict.get(FLAGS_Y)),
-                "pfs": _safe_int(stats_dict.get(PFS_Y)),
-                "techs": _safe_int(stats_dict.get(TECHS_Y)),
-                "pts": _safe_int(stats_dict.get(PTS_Y)),
+                "fullTeamName": team_name,
+                "abbrev": make_team_abbrev(team_name, team_id),
+                "seed": seed,
+                "wins": wins,
+                "losses": losses,
+                "firstName": team_name,
+                "lastName": "",
             }
-            rows.append(row)
-    return pd.DataFrame.from_records(rows)
+        )
+
+    teams.sort(key=lambda t: t["teamId"])
+    return teams, current_week, league_name
 
 
-def transform_yahoo_draft(data: dict[str, Any]) -> pd.DataFrame:
-    rows: list[dict[str, Any]] = []
-    for entry in data["fantasy_content"]["league"].get("draft_results") or []:
-        pick = entry.get("draft_result") or {}
-        if pick.get("player_key"):
-            rows.append(
+def parse_team_roster(roster_html: str, team_id: int) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    roster_rows: list[dict[str, Any]] = []
+    id_to_name: dict[str, str] = {}
+    seen_pids: set[str] = set()
+
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", roster_html, re.S | re.I):
+        pid_m = re.search(r"sports\.yahoo\.com/nba/players/(\d+)", tr)
+        if not pid_m:
+            continue
+        pid = pid_m.group(1)
+        if pid in seen_pids:
+            continue
+        seen_pids.add(pid)
+
+        cells = [strip_tags(td) for td in re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", tr, re.S | re.I)]
+        slot_str = cells[0] if cells else "BN"
+        slot_id = SLOT_IDS_MAP_TO_ESPN.get(slot_str, 12)
+
+        name_m = re.search(r'sports\.yahoo\.com/nba/players/\d+"[^>]*>([^<]+)<', tr)
+        player_name = html.unescape(name_m.group(1)).strip() if name_m else ""
+        if player_name:
+            id_to_name[pid] = strip_character_accents(player_name)
+
+        # Extract positions like "CLE - PG,SG"
+        eligible: list[int] = []
+        col_text = cells[1] if len(cells) > 1 else ""
+        pos_m = re.search(r"\b[A-Z]{2,3}\s*-\s*([A-Z,]+)", col_text)
+        if pos_m:
+            for p in pos_m.group(1).split(","):
+                sid = SLOT_IDS_MAP_TO_ESPN.get(p.strip(), -1)
+                if 0 <= sid <= 4 and sid not in eligible:
+                    eligible.append(sid)
+
+        roster_rows.append(
+            {
+                "teamId": team_id,
+                "playerId": pid,
+                "lineupSlotId": slot_id,
+                "eligibleSlots": eligible,
+                "acquisitionType": "",
+            }
+        )
+
+    return roster_rows, id_to_name
+
+
+def parse_draft_results(
+    draft_html: str, name_to_team_id: dict[str, int]
+) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    draft_rows: list[dict[str, Any]] = []
+    id_to_name: dict[str, str] = {}
+    num_teams = max(len(name_to_team_id), 1)
+    overall_pick = 0
+
+    for tbl in re.findall(r"<table[^>]*>(.*?)</table>", draft_html, re.S | re.I):
+        rows = re.findall(r"<tr[^>]*>(.*?)</tr>", tbl, re.S | re.I)
+        if not rows:
+            continue
+        header_txt = strip_tags(rows[0])
+        round_m = re.search(r"Round\s+(\d+)", header_txt, re.I)
+        if not round_m:
+            continue
+        round_num = int(round_m.group(1))
+
+        for tr in rows[1:]:
+            pid_m = re.search(r"sports\.yahoo\.com/nba/players/(\d+)", tr)
+            if not pid_m:
+                continue
+            pid = pid_m.group(1)
+            cells = [strip_tags(td) for td in re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", tr, re.S | re.I)]
+            if len(cells) < 3:
+                continue
+
+            pick_in_round = _safe_int(re.sub(r"\D", "", cells[0]))
+            overall_pick = (round_num - 1) * num_teams + pick_in_round if pick_in_round else overall_pick + 1
+
+            # Player name is before "(" in cells[1], e.g. "Nikola Jokić (DEN - C)"
+            player_name = cells[1].split("(")[0].strip()
+            if player_name:
+                id_to_name[pid] = strip_character_accents(player_name)
+
+            team_name = cells[2].strip()
+            team_id = name_to_team_id.get(team_name, 0)
+
+            draft_rows.append(
                 {
-                    "pickNumber": int(pick["pick"]),
-                    "round": int(pick["round"]),
-                    "teamId": int(pick["team_key"].split(".")[-1]),
-                    "playerId": str(pick["player_key"].split(".")[-1]),
+                    "pickNumber": overall_pick,
+                    "round": round_num,
+                    "teamId": team_id,
+                    "playerId": pid,
                 }
             )
-    return pd.DataFrame.from_records(rows)
+
+    draft_rows.sort(key=lambda r: r["pickNumber"])
+    return draft_rows, id_to_name
+
+
+def fetch_week_matchup_pairs(
+    session: requests.Session, league_id: str, week: int
+) -> list[tuple[int, int, int]]:
+    url = f"https://basketball.fantasysports.yahoo.com/nba/{league_id}?matchup_week={week}"
+    page = yahoo_fetch_html(session, url)
+    pairs: set[tuple[int, int, int]] = set()
+    for m in re.finditer(
+        rf"/nba/{re.escape(league_id)}/matchup\?week=(\d+)(?:&amp;|&)mid1=(\d+)(?:&amp;|&)mid2=(\d+)",
+        page,
+    ):
+        w, m1, m2 = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        if w == week:
+            pairs.add((w, m1, m2))
+    return sorted(pairs)
+
+
+def parse_matchup_page(
+    session: requests.Session, league_id: str, week: int, mid1: int, mid2: int
+) -> list[dict[str, Any]]:
+    url = f"https://basketball.fantasysports.yahoo.com/nba/{league_id}/matchup?week={week}&mid1={mid1}&mid2={mid2}"
+    page = yahoo_fetch_html(session, url)
+
+    tables = re.findall(r"<table[^>]*>(.*?)</table>", page, re.S | re.I)
+    summary_rows = None
+    headers: list[str] = []
+    for tbl in tables:
+        rows = re.findall(r"<tr[^>]*>(.*?)</tr>", tbl, re.S | re.I)
+        if len(rows) < 3:
+            continue
+        hdr = [strip_tags(td) for td in re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", rows[0], re.S | re.I)]
+        if "PTS" in hdr and "REB" in hdr and "AST" in hdr:
+            headers = hdr
+            summary_rows = [
+                [strip_tags(td) for td in re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", r, re.S | re.I)]
+                for r in rows[1:3]
+            ]
+            break
+
+    if not summary_rows or len(summary_rows) < 2:
+        return []
+
+    def col(row: list[str], name: str) -> str:
+        for idx, h in enumerate(headers):
+            if h.replace("*", "").strip().upper() == name.upper() and idx < len(row):
+                return row[idx]
+        return ""
+
+    def score_val(row: list[str]) -> float:
+        # Last column is category win score (e.g. "3" or "6")
+        return _safe_float(row[-1]) if row else 0.0
+
+    s1 = score_val(summary_rows[0])
+    s2 = score_val(summary_rows[1])
+
+    out: list[dict[str, Any]] = []
+    for idx, (tid, opp_id, my_score, opp_score) in enumerate(
+        [(mid1, mid2, s1, s2), (mid2, mid1, s2, s1)]
+    ):
+        r = summary_rows[idx]
+        fg_made, fg_att = _parse_made_att(col(r, "FGM/A"))
+        ft_made, ft_att = _parse_made_att(col(r, "FTM/A"))
+        out.append(
+            {
+                "week": week,
+                "teamId": tid,
+                "awayId": opp_id,
+                "won": my_score > opp_score,
+                "fgMade": fg_made,
+                "fgAtt": fg_att,
+                "fgPer": _safe_float(col(r, "FG%")),
+                "ftMade": ft_made,
+                "ftAtt": ft_att,
+                "ftPer": _safe_float(col(r, "FT%")),
+                "threes": _safe_int(col(r, "3PTM")),
+                "rebs": _safe_int(col(r, "REB")),
+                "asts": _safe_int(col(r, "AST")),
+                "stls": _safe_int(col(r, "ST")),
+                "blks": _safe_int(col(r, "BLK")),
+                "tos": _safe_int(col(r, "TO")),
+                "pts": _safe_int(col(r, "PTS")),
+            }
+        )
+    return out
 
 
 # ---------------------------------------------------------------------------
 # ESPN Public NBA Stats & Schedule
 # ---------------------------------------------------------------------------
 
-def espn_get_season_info(season_year: int) -> dict[str, Any]:
-    url = f"https://lm-api-reads.fantasy.espn.com/apis/v3/games/fba/seasons/{season_year}"
+def espn_get_current_season_year() -> int:
+    url = "https://lm-api-reads.fantasy.espn.com/apis/v3/games/fba/seasons/"
     res = requests.get(url, timeout=30)
     res.raise_for_status()
-    return res.json()
+    return int(res.json()[0]["id"])
 
 
 def espn_fetch_players_and_daily(season_year: int) -> tuple[pd.DataFrame, pd.DataFrame]:
-    season_info = espn_get_season_info(season_year)
+    season_url = f"https://lm-api-reads.fantasy.espn.com/apis/v3/games/fba/seasons/{season_year}"
+    season_info = requests.get(season_url, timeout=30).json()
     scoring_period = max(1, int(season_info["currentScoringPeriod"]["id"]) - 1)
 
     league_url = ESPN_BASE_URL.format(season_year, ESPN_DATA_FETCH_LEAGUE_ID)
 
-    # 1. Players + stat ratings
     players_filter = json.dumps(
         {
             "players": {
@@ -488,7 +496,6 @@ def espn_fetch_players_and_daily(season_year: int) -> tuple[pd.DataFrame, pd.Dat
     r_players.raise_for_status()
     players_df = transform_espn_players(r_players.json())
 
-    # 2. Yesterday's daily boxscores
     daily_filter = json.dumps(
         {
             "players": {
@@ -631,28 +638,44 @@ def fetch_nba_schedule(season_year: int) -> list[dict[str, Any]]:
     return schedule
 
 
+def build_yahoo_week_schedule(season_year: int, nba_schedule: list[dict[str, Any]]) -> dict[str, list[str]]:
+    # Derive Monday of the NBA opening week from nba_schedule, or fall back to Oct 19
+    if nba_schedule:
+        first_date = date.fromisoformat(nba_schedule[0]["date"])
+        week1_monday = first_date - timedelta(days=first_date.weekday())
+    else:
+        week1_monday = date(season_year - 1, 10, 19)
+
+    sched: dict[str, list[str]] = {}
+    for w in range(1, 26):
+        s = week1_monday + timedelta(days=(w - 1) * 7)
+        e = s + timedelta(days=6)
+        sched[str(w)] = [s.isoformat(), e.isoformat()]
+    return sched
+
+
 # ---------------------------------------------------------------------------
-# Combined Yahoo + ESPN Transforms
+# Combined Transforms
 # ---------------------------------------------------------------------------
 
-def adjust_player_ratings(players: pd.DataFrame, settings: pd.DataFrame) -> pd.DataFrame:
+def adjust_player_ratings(players: pd.DataFrame, category_ids: list[int]) -> pd.DataFrame:
     if players.empty:
         return players
     cols = [
         "statsSeason", "statsLast7", "statsLast15", "statsLast30",
         "statRatingsSeason", "statRatingsLast7", "statRatingsLast15", "statRatingsLast30",
     ]
-    category_ids = [cid for cid in settings.iloc[0]["categoryIds"] if cid >= 0]
-    if int(FG_PER) in category_ids:
-        category_ids.extend([int(FG_MADE), int(FG_ATT)])
-    if int(FT_PER) in category_ids:
-        category_ids.extend([int(FT_MADE), int(FT_ATT)])
+    cids = [cid for cid in category_ids if cid >= 0]
+    if int(FG_PER) in cids:
+        cids.extend([int(FG_MADE), int(FG_ATT)])
+    if int(FT_PER) in cids:
+        cids.extend([int(FT_MADE), int(FT_ATT)])
 
     for col in cols:
         if col in players.columns:
             mask = players[col].notnull()
             players.loc[mask, col] = players.loc[mask, col].apply(
-                lambda d: {str(k): float(d.get(str(k), 0)) for k in category_ids}
+                lambda d: {str(k): float(d.get(str(k), 0)) for k in cids}
             )
 
     if "statRatingsSeason" in players.columns:
@@ -668,28 +691,29 @@ def adjust_player_ratings(players: pd.DataFrame, settings: pd.DataFrame) -> pd.D
 
 def map_and_truncate_players(
     players: pd.DataFrame,
-    players_id_map: pd.DataFrame,
+    yahoo_id_to_name: dict[str, str],
     rosters: pd.DataFrame,
     draft: pd.DataFrame,
 ) -> pd.DataFrame:
-    if players.empty or players_id_map.empty:
+    if players.empty:
         return pd.DataFrame()
 
-    p_map = players_id_map.copy()
-    p_map.loc[p_map["playerName"] == "Alex Sarr", "playerName"] = "Alexandre Sarr"
-    p_map["normName"] = p_map["playerName"].map(normalize_name)
+    norm_to_yid = {normalize_name(name): pid for pid, name in yahoo_id_to_name.items()}
+    rostered_ids = set(rosters["playerId"].astype(str)) if not rosters.empty else set()
+    drafted_ids = set(draft["playerId"].astype(str)) if not draft.empty else set()
 
     p = players.copy()
     p["normName"] = p["playerName"].map(normalize_name)
-    p = p.drop(columns=["playerId"]).merge(
-        p_map[["playerId", "normName"]].drop_duplicates("normName"),
-        on="normName",
-        how="inner",
+    p["yahooId"] = p["normName"].map(norm_to_yid)
+    # Use Yahoo playerId when matched, otherwise keep ESPN id prefixed for unrostered trending players
+    p["playerId"] = p.apply(
+        lambda row: row["yahooId"] if pd.notna(row["yahooId"]) else f"espn_{row['playerId']}",
+        axis=1,
     )
-    p = p.drop(columns=["normName"])
+    p = p.drop(columns=["normName", "yahooId"])
 
-    is_owned = p["playerId"].isin(rosters["playerId"]) if not rosters.empty else pd.Series(False, index=p.index)
-    is_drafted = p["playerId"].isin(draft["playerId"]) if not draft.empty else pd.Series(False, index=p.index)
+    is_owned = p["playerId"].isin(rostered_ids)
+    is_drafted = p["playerId"].isin(drafted_ids)
     trending = p[~is_owned].sort_values("percentChange", ascending=False).head(5)
     is_trending = p["playerId"].isin(trending["playerId"])
 
@@ -697,23 +721,22 @@ def map_and_truncate_players(
 
 
 def build_unrostered_daily(
-    daily: pd.DataFrame, players_id_map: pd.DataFrame, rosters: pd.DataFrame
+    daily: pd.DataFrame,
+    yahoo_id_to_name: dict[str, str],
+    rosters: pd.DataFrame,
 ) -> pd.DataFrame:
-    if daily.empty or rosters.empty or players_id_map.empty:
+    if daily.empty:
         return pd.DataFrame()
-
-    p_map = players_id_map.copy()
-    p_map["normName"] = p_map["playerName"].map(normalize_name)
-
+    rostered_ids = set(rosters["playerId"].astype(str)) if not rosters.empty else set()
+    rostered_norm_names = {
+        normalize_name(yahoo_id_to_name[pid])
+        for pid in rostered_ids
+        if pid in yahoo_id_to_name
+    }
     d = daily.copy()
     d["normName"] = d["fullName"].map(normalize_name)
-    d = d.drop(columns=["playerId"]).merge(
-        p_map[["playerId", "normName"]].drop_duplicates("normName"),
-        on="normName",
-        how="inner",
-    )
-    d = d.drop(columns=["normName"])
-    return d[~d["playerId"].isin(rosters["playerId"])].head(4)
+    d = d[~d["normName"].isin(rostered_norm_names)].drop(columns=["normName"])
+    return d.head(4)
 
 
 def build_daily_alerts(daily: pd.DataFrame, existing_board: dict[str, Any]) -> dict[str, Any]:
@@ -747,23 +770,8 @@ def build_daily_alerts(daily: pd.DataFrame, existing_board: dict[str, Any]) -> d
             today_entries[f"!{alert_type}_stat{idx}"] = rec
 
     board[today_str] = today_entries
-
-    # Keep the most recent 14 days so common.json stays compact
     sorted_dates = sorted(board.keys())[-14:]
     return {d: board[d] for d in sorted_dates}
-
-
-def build_yahoo_matchups_schedule(scoreboard_raw: dict[str, Any]) -> dict[str, list[str]]:
-    schedule: dict[str, list[str]] = {}
-    league = scoreboard_raw.get("fantasy_content", {}).get("league", {})
-    for match_entry in league.get("scoreboard", {}).get("matchups") or []:
-        matchup = match_entry.get("matchup", {})
-        week = str(matchup.get("week", ""))
-        week_start = matchup.get("week_start")
-        week_end = matchup.get("week_end")
-        if week and week_start and week_end:
-            schedule[week] = [week_start, week_end]
-    return schedule
 
 
 # ---------------------------------------------------------------------------
@@ -771,64 +779,109 @@ def build_yahoo_matchups_schedule(scoreboard_raw: dict[str, Any]) -> dict[str, l
 # ---------------------------------------------------------------------------
 
 def main() -> int:
-    client_id = os.environ.get("YAHOO_CLIENT_ID", "").strip()
-    client_secret = os.environ.get("YAHOO_CLIENT_SECRET", "").strip()
-    refresh_token = os.environ.get("YAHOO_REFRESH_TOKEN", "").strip()
     raw_league_id = os.environ.get("YAHOO_LEAGUE_ID", "106209").strip()
+    league_id = raw_league_id.split(".l.")[-1]
     output_dir = Path(os.environ.get("OUTPUT_DIR", "scores/data"))
 
-    missing = [
-        name
-        for name, val in [
-            ("YAHOO_CLIENT_ID", client_id),
-            ("YAHOO_REFRESH_TOKEN", refresh_token),
+    session = requests.Session()
+
+    print(f"Fetching public Yahoo league {league_id}...")
+    home_html = yahoo_fetch_html(
+        session, f"https://basketball.fantasysports.yahoo.com/nba/{league_id}"
+    )
+    teams, current_week, league_name = parse_standings_and_week(home_html, league_id)
+    print(f"Found league '{league_name}': {len(teams)} teams, current week {current_week}")
+
+    name_to_team_id = {t["fullTeamName"]: t["teamId"] for t in teams}
+
+    # Fetch all team rosters concurrently
+    yahoo_id_to_name: dict[str, str] = {}
+    roster_rows: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futs = {
+            pool.submit(
+                yahoo_fetch_html,
+                session,
+                f"https://basketball.fantasysports.yahoo.com/nba/{league_id}/{t['teamId']}",
+            ): t["teamId"]
+            for t in teams
+        }
+        for fut in as_completed(futs):
+            tid = futs[fut]
+            rows, names = parse_team_roster(fut.result(), tid)
+            roster_rows.extend(rows)
+            yahoo_id_to_name.update(names)
+
+    # Fetch draft results
+    draft_html = yahoo_fetch_html(
+        session, f"https://basketball.fantasysports.yahoo.com/nba/{league_id}/draftresults"
+    )
+    draft_rows, draft_names = parse_draft_results(draft_html, name_to_team_id)
+    yahoo_id_to_name.update(draft_names)
+    print(f"Fetched {len(roster_rows)} roster entries and {len(draft_rows)} draft picks.")
+
+    # Fetch weekly matchups for weeks 1..current_week
+    all_pairs: list[tuple[int, int, int]] = []
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futs = [
+            pool.submit(fetch_week_matchup_pairs, session, league_id, w)
+            for w in range(1, current_week + 1)
         ]
-        if not val
-    ]
-    if missing:
-        print(f"Missing required environment variables: {', '.join(missing)}", file=sys.stderr)
-        return 1
+        for fut in as_completed(futs):
+            all_pairs.extend(fut.result())
 
-    print("Refreshing Yahoo OAuth access token...")
-    access_token = refresh_yahoo_access_token(client_id, client_secret, refresh_token)
+    all_pairs.sort()
+    scoreboard_rows: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futs = [
+            pool.submit(parse_matchup_page, session, league_id, w, m1, m2)
+            for w, m1, m2 in all_pairs
+        ]
+        for fut in as_completed(futs):
+            scoreboard_rows.extend(fut.result())
 
-    league_key, season_year = resolve_yahoo_league_key(access_token, raw_league_id)
-    print(f"Syncing Yahoo league {league_key} (season {season_year})...")
+    scoreboard_rows.sort(key=lambda r: (r["week"], r["teamId"]))
+    print(f"Fetched {len(scoreboard_rows)} team-week scoreboard rows across {current_week} weeks.")
 
-    settings_df = transform_yahoo_settings(yahoo_get(access_token, f"league/{league_key}/settings"))
-    teams_df = transform_yahoo_teams(yahoo_get(access_token, f"league/{league_key}/teams/standings"))
-    rosters_df = transform_yahoo_rosters(yahoo_get(access_token, f"league/{league_key}/teams/roster"))
-
-    start_week = int(settings_df.iloc[0]["startWeek"])
-    week_params = ";week=" + ",".join(str(w) for w in range(start_week, 25))
-    scoreboard_raw = yahoo_get(access_token, f"league/{league_key}/scoreboard{week_params}")
-    scoreboard_df = transform_yahoo_scoreboard(scoreboard_raw)
-    yahoo_matchups_schedule = build_yahoo_matchups_schedule(scoreboard_raw)
-
-    draft_df = transform_yahoo_draft(yahoo_get(access_token, f"league/{league_key}/draftresults"))
-    players_id_map = fetch_yahoo_player_map(access_token, league_key)
-
+    # Fetch ESPN public NBA stats & schedule
+    season_year = espn_get_current_season_year()
     print(f"Fetching ESPN public NBA stats & schedule for season {season_year}...")
     espn_players_df, espn_daily_df = espn_fetch_players_and_daily(season_year)
     nba_schedule = fetch_nba_schedule(season_year)
+    yahoo_week_schedule = build_yahoo_week_schedule(season_year, nba_schedule)
 
-    adjusted_players = adjust_player_ratings(espn_players_df, settings_df)
-    mapped_players = map_and_truncate_players(adjusted_players, players_id_map, rosters_df, draft_df)
-    unrostered_daily = build_unrostered_daily(espn_daily_df, players_id_map, rosters_df)
+    rosters_df = pd.DataFrame.from_records(roster_rows)
+    draft_df = pd.DataFrame.from_records(draft_rows)
+
+    adjusted_players = adjust_player_ratings(espn_players_df, DEFAULT_CATEGORY_IDS)
+    mapped_players = map_and_truncate_players(
+        adjusted_players, yahoo_id_to_name, rosters_df, draft_df
+    )
+    unrostered_daily = build_unrostered_daily(espn_daily_df, yahoo_id_to_name, rosters_df)
 
     updated_at = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+    league_key = f"478.l.{league_id}"
 
     league_payload = {
         "leagueId": league_key,
-        "leagueName": "ur mom",
+        "leagueName": league_name,
         "leagueYear": season_year,
         "allLeagueKeys": [[league_key, season_year]],
         "platform": "yahoo",
         "updatedAt": updated_at,
-        "settings": clean_records(settings_df),
-        "teams": clean_records(teams_df),
+        "settings": [
+            {
+                "isActive": True,
+                "startWeek": 1,
+                "currentWeek": current_week,
+                "scoringType": "head",
+                "categoryIds": DEFAULT_CATEGORY_IDS,
+                "lineupSlotCounts": DEFAULT_LINEUP_SLOT_COUNTS,
+            }
+        ],
+        "teams": teams,
         "rosters": clean_records(rosters_df),
-        "scoreboard": clean_records(scoreboard_df),
+        "scoreboard": scoreboard_rows,
         "draft": clean_records(draft_df),
         "players": clean_records(mapped_players),
         "daily": clean_records(unrostered_daily),
@@ -843,11 +896,17 @@ def main() -> int:
         except Exception:
             existing_common = {}
 
+    # Clear out initial seed notice once real data syncs
+    existing_board = existing_common.get("messageboard", {})
+    for d_key in list(existing_board.keys()):
+        if "!notice0" in existing_board[d_key]:
+            existing_board.pop(d_key, None)
+
     common_payload = {
-        "messageboard": build_daily_alerts(espn_daily_df, existing_common.get("messageboard", {})),
+        "messageboard": build_daily_alerts(espn_daily_df, existing_board),
         "nbaSchedule": nba_schedule,
         "matchupsSchedule": {
-            "yahoo": yahoo_matchups_schedule,
+            "yahoo": yahoo_week_schedule,
         },
     }
 
