@@ -1,0 +1,7 @@
+scores-app/node_modules/
+scores-app/build/
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+.eslintcache
