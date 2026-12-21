@@ -74,6 +74,7 @@ function Players(props) {
   const [nightSort, setNightSort] = useState({ key: 'gs', asc: false });
   const [poolSort, setPoolSort] = useState({ key: 'rk', asc: true });
   const [projSort, setProjSort] = useState({ key: 'rk', asc: true });
+  const [projMode, setProjMode] = useState('espn');
   const [selectedNorm, setSelectedNorm] = useState(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -115,6 +116,46 @@ function Players(props) {
       poolList: pool,
     };
   }, [data, commonData]);
+
+  // Compute upcoming NBA game counts per team for Rest of Week & Next 7 Days projections
+  const teamGamesMap = useMemo(() => {
+    const restWeek = {};
+    const next7 = {};
+    const sched = commonData?.nbaSchedule;
+    if (!Array.isArray(sched) || !sched.length) return { restWeek, next7 };
+
+    const now = new Date();
+    const toISO = (d) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+        d.getDate()
+      ).padStart(2, '0')}`;
+    const todayIso = toISO(now);
+    const next7EndDate = new Date(now);
+    next7EndDate.setDate(next7EndDate.getDate() + 6);
+    const next7EndIso = toISO(next7EndDate);
+
+    const curWeek = String(data?.settings?.[0]?.currentWeek || '');
+    const weekRange = commonData?.matchupsSchedule?.yahoo?.[curWeek];
+    const weekEndIso = Array.isArray(weekRange) ? weekRange[1] : next7EndIso;
+
+    sched.forEach((g) => {
+      const dt = g?.date;
+      if (!dt || dt < todayIso) return;
+      const teams = g.teams || [];
+      if (dt <= weekEndIso) {
+        teams.forEach((t) => {
+          restWeek[t] = (restWeek[t] || 0) + 1;
+        });
+      }
+      if (dt <= next7EndIso) {
+        teams.forEach((t) => {
+          next7[t] = (next7[t] || 0) + 1;
+        });
+      }
+    });
+
+    return { restWeek, next7 };
+  }, [commonData, data]);
 
   // Sync query string params (e.g. from Home's View all -> or player click)
   useEffect(() => {
@@ -200,8 +241,46 @@ function Players(props) {
     return list;
   }, [poolList, onlyFA, search, poolSort]);
 
+  const isScheduleProj = projMode === 'restWeek' || projMode === 'next7';
+
   const filteredProj = useMemo(() => {
-    let list = poolList.filter((p) => p.proj);
+    const sourceKeyMap = {
+      espn: 'statsProjected',
+      season: 'statsSeason',
+      last30: 'statsLast30',
+      last15: 'statsLast15',
+      last7: 'statsLast7',
+    };
+
+    let list = poolList
+      .map((p) => {
+        const base =
+          projMode === 'restWeek' || projMode === 'next7'
+            ? p.player?.statsProjected || p.player?.statsSeason
+            : p.player?.[sourceKeyMap[projMode]];
+        if (!base) return null;
+
+        let gp = null;
+        let stats = base;
+        if (projMode === 'restWeek' || projMode === 'next7') {
+          gp =
+            (projMode === 'restWeek'
+              ? teamGamesMap.restWeek[p.nbaTeam]
+              : teamGamesMap.next7[p.nbaTeam]) || 0;
+          stats = {};
+          Object.entries(base).forEach(([k, v]) => {
+            if (k === '19' || k === '20' || k === '40') {
+              stats[k] = v;
+            } else {
+              stats[k] = typeof v === 'number' ? v * gp : v;
+            }
+          });
+        }
+
+        return { ...p, gp, projStats: stats };
+      })
+      .filter(Boolean);
+
     if (onlyFA) list = list.filter((p) => p.isFA);
     if (search.trim()) {
       const q = search.trim().toLowerCase();
@@ -215,20 +294,20 @@ function Players(props) {
     const { key, asc } = projSort;
     list.sort((a, b) => {
       const va =
-        key === 'rk' || key === 'name'
-          ? a[key]
-          : Number(a.proj?.[key] ?? -999);
+        key === 'rk' || key === 'name' || key === 'gp'
+          ? a[key] ?? -999
+          : Number(a.projStats?.[key] ?? -999);
       const vb =
-        key === 'rk' || key === 'name'
-          ? b[key]
-          : Number(b.proj?.[key] ?? -999);
+        key === 'rk' || key === 'name' || key === 'gp'
+          ? b[key] ?? -999
+          : Number(b.projStats?.[key] ?? -999);
       if (typeof va === 'string') {
         return asc ? va.localeCompare(vb) : vb.localeCompare(va);
       }
       return asc ? va - vb : vb - va;
     });
     return list;
-  }, [poolList, onlyFA, search, projSort]);
+  }, [poolList, onlyFA, search, projSort, projMode, teamGamesMap]);
 
   // Resolve currently selected player for Profile Card
   const activeProfile = useMemo(() => {
@@ -546,6 +625,23 @@ function Players(props) {
                       </DateStepper>
                     ) : null}
 
+                    {viewTab === 'proj' ? (
+                      <select
+                        className='zs-select'
+                        aria-label='Projection type'
+                        value={projMode}
+                        onChange={(e) => setProjMode(e.target.value)}
+                      >
+                        <option value='espn'>ESPN Season (Avg)</option>
+                        <option value='restWeek'>Rest of Week (Total)</option>
+                        <option value='next7'>Next 7 Days (Total)</option>
+                        <option value='season'>Season Avg</option>
+                        <option value='last30'>Last 30 Avg</option>
+                        <option value='last15'>Last 15 Avg</option>
+                        <option value='last7'>Last 7 Avg</option>
+                      </select>
+                    ) : null}
+
                     <input
                       type='text'
                       className='zs-input'
@@ -767,6 +863,14 @@ function Players(props) {
                           >
                             Player{prArrow('name')}
                           </th>
+                          {isScheduleProj ? (
+                            <th
+                              className='sortable'
+                              onClick={() => toggleProjSort('gp')}
+                            >
+                              GP{prArrow('gp')}
+                            </th>
+                          ) : null}
                           <th
                             className='sortable'
                             onClick={() => toggleProjSort('40')}
@@ -788,7 +892,7 @@ function Players(props) {
                       <tbody>
                         {filteredProj.length === 0 ? (
                           <tr>
-                            <td colSpan={12} className='l subtext'>
+                            <td colSpan={isScheduleProj ? 13 : 12} className='l subtext'>
                               No projected stats available yet.
                             </td>
                           </tr>
@@ -815,12 +919,13 @@ function Players(props) {
                                     {p.owner}
                                   </SubInline>
                                 </td>
+                                {isScheduleProj ? <td>{p.gp}</td> : null}
                                 <td>
-                                  {fmtSplitVal(p.proj, { espnId: '40' })}
+                                  {fmtSplitVal(p.projStats, { espnId: '40' })}
                                 </td>
                                 {SPLIT_CATS.map((c) => (
                                   <td key={c.espnId}>
-                                    {fmtSplitVal(p.proj, c)}
+                                    {fmtSplitVal(p.projStats, c)}
                                   </td>
                                 ))}
                               </tr>

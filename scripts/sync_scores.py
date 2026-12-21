@@ -796,10 +796,19 @@ def map_and_truncate_players(
 
     is_owned = p["playerId"].isin(rostered_ids)
     is_drafted = p["playerId"].isin(drafted_ids)
-    trending = p[~is_owned].sort_values("percentChange", ascending=False).head(5)
+    unowned = p[~is_owned]
+    trending = unowned.sort_values("percentChange", ascending=False).head(25)
     is_trending = p["playerId"].isin(trending["playerId"])
 
-    return p[is_owned | is_drafted | is_trending]
+    if "totalRankingSeason" in unowned.columns:
+        top_fa = unowned.sort_values(
+            ["totalRankingSeason", "percentOwned"], ascending=[True, False], na_position="last"
+        ).head(250)
+    else:
+        top_fa = unowned.sort_values("percentOwned", ascending=False).head(250)
+    is_top_fa = p["playerId"].isin(top_fa["playerId"])
+
+    return p[is_owned | is_drafted | is_trending | is_top_fa]
 
 
 def build_unrostered_daily(

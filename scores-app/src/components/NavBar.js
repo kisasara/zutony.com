@@ -35,6 +35,19 @@ function BulbIcon({ isDark }) {
   );
 }
 
+function formatUpdatedAt(iso) {
+  if (!iso) return null;
+  const normalized = /[zZ]|[+-]\d{2}:?\d{2}$/.test(iso) ? iso : `${iso}Z`;
+  const dt = new Date(normalized);
+  if (Number.isNaN(dt.getTime())) return null;
+  return dt.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
 function NavBar() {
   const location = useLocation();
   const mobileNavRef = useRef(null);
@@ -45,6 +58,7 @@ function NavBar() {
   const queryClient = useQueryClient();
   const data = queryClient.getQueryData(leagueKey);
   const currentWeek = data?.settings?.[0]?.currentWeek;
+  const updatedLabel = formatUpdatedAt(data?.updatedAt);
 
   const isActive = (to) => {
     if (to === '/') return location.pathname === '/';
@@ -113,6 +127,12 @@ function NavBar() {
           })}
         </MobileNav>
       </NavShell>
+
+      {updatedLabel ? (
+        <UpdatedBar className='num subtext'>
+          Last updated {updatedLabel}
+        </UpdatedBar>
+      ) : null}
     </HeaderWrap>
   );
 }
@@ -270,6 +290,13 @@ const ThemeBtn = styled.button`
   &:hover {
     border-color: var(--accent);
   }
+`;
+
+const UpdatedBar = styled.div`
+  text-align: right;
+  font-size: 11.5px;
+  padding: 5px 6px 0 6px;
+  opacity: 0.85;
 `;
 
 export default NavBar;
