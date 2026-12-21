@@ -293,6 +293,27 @@ def parse_standings_and_week(home_html: str, league_id: str) -> tuple[list[dict[
     return teams, current_week, league_name
 
 
+def _extract_yahoo_player_name(tr: str, pid: str) -> str:
+    fallback = ""
+    for a_m in re.finditer(
+        rf'(<a\b[^>]*sports\.yahoo\.com/nba/players/{re.escape(pid)}(?:["\'\s/?#][^>]*)?>)(.*?)</a>',
+        tr,
+        re.S | re.I,
+    ):
+        open_tag, inner = a_m.group(1), a_m.group(2)
+        inner_txt = strip_tags(inner).strip()
+        if not inner_txt:
+            continue
+        title_m = re.search(r"""\btitle=(?:"([^"]+)"|'([^']+)')""", open_tag, re.I)
+        if title_m:
+            title_val = html.unescape((title_m.group(1) or title_m.group(2) or "")).strip()
+            if title_val:
+                return title_val
+        if not fallback:
+            fallback = inner_txt
+    return fallback
+
+
 def parse_team_roster(roster_html: str, team_id: int) -> tuple[list[dict[str, Any]], dict[str, str]]:
     roster_rows: list[dict[str, Any]] = []
     id_to_name: dict[str, str] = {}
@@ -311,8 +332,7 @@ def parse_team_roster(roster_html: str, team_id: int) -> tuple[list[dict[str, An
         slot_str = cells[0] if cells else "BN"
         slot_id = SLOT_IDS_MAP_TO_ESPN.get(slot_str, 12)
 
-        name_m = re.search(r'sports\.yahoo\.com/nba/players/\d+"[^>]*>([^<]+)<', tr)
-        player_name = html.unescape(name_m.group(1)).strip() if name_m else ""
+        player_name = _extract_yahoo_player_name(tr, pid)
         if player_name:
             id_to_name[pid] = strip_character_accents(player_name)
 
@@ -369,8 +389,8 @@ def parse_draft_results(
             pick_in_round = _safe_int(re.sub(r"\D", "", cells[0]))
             overall_pick = (round_num - 1) * num_teams + pick_in_round if pick_in_round else overall_pick + 1
 
-            # Player name is before "(" in cells[1], e.g. "Nikola Jokić (DEN - C)"
-            player_name = cells[1].split("(")[0].strip()
+            # Prefer full player name from anchor title; fallback to text before "(" in cells[1]
+            player_name = _extract_yahoo_player_name(tr, pid) or cells[1].split("(")[0].strip()
             if player_name:
                 id_to_name[pid] = strip_character_accents(player_name)
 
