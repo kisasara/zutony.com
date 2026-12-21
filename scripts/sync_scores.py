@@ -199,13 +199,19 @@ def clean_records(df: pd.DataFrame) -> list[dict[str, Any]]:
 def _safe_int(val: Any) -> int:
     if val in (None, "", "-", "--"):
         return 0
-    return int(float(val))
+    cleaned = str(val).replace("*", "").replace(",", "").strip()
+    if not cleaned or cleaned in ("-", "--"):
+        return 0
+    return int(float(cleaned))
 
 
 def _safe_float(val: Any) -> float:
     if val in (None, "", "-", "--"):
         return 0.0
-    return float(val)
+    cleaned = str(val).replace("*", "").replace(",", "").strip()
+    if not cleaned or cleaned in ("-", "--"):
+        return 0.0
+    return float(cleaned)
 
 
 def _parse_made_att(val: str) -> tuple[int, int]:

@@ -1,6 +1,6 @@
 import React from 'react';
 import NavBar from './NavBar';
-//import Footer from './Footer';
+import Footer from './Footer';
 
 import styled from 'styled-components';
 
@@ -10,6 +10,7 @@ function Layout(props) {
       <NavBar maxWidth={props.maxWidth} isError={props.isError}/>
       <Border />
       <Children >{props.children}</Children>
+      <Footer />
     </Container>
   );
 }
@@ -18,7 +19,7 @@ const Container = styled.div`
   display: flex;
   flex-direction: column;
   width: 100%;
-  height: 100vh;
+  min-height: 100vh;
 `;
 
 const Border = styled.div`

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { FaGithub, FaHome } from 'react-icons/fa';
+import { FaHome } from 'react-icons/fa';
 import styled from 'styled-components';
 
 import LeagueSettings from './LeagueSettings';
@@ -36,15 +36,6 @@ function NavBar(props) {
         <li>
           <a href='/'>
             <FaHome title='zutony.com'></FaHome>
-          </a>
-        </li>
-        <li>
-          <a
-            href='https://github.com/kisasara/zutony.com'
-            target='_blank'
-            rel='noopener noreferrer'
-          >
-            <FaGithub title='GitHub'></FaGithub>
           </a>
         </li>
       </Icons>
