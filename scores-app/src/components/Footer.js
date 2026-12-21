@@ -1,10 +1,35 @@
-import React from 'react';
+import React, { useContext } from 'react';
+import { useQueryClient } from 'react-query';
 import styled from 'styled-components';
 
+import LeagueContext from './LeagueContext';
+
+function formatUpdatedAt(iso) {
+  if (!iso) return null;
+  const normalized = /[zZ]|[+-]\d{2}:?\d{2}$/.test(iso) ? iso : `${iso}Z`;
+  const dt = new Date(normalized);
+  if (Number.isNaN(dt.getTime())) return null;
+  return dt.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
 function Footer() {
+  const { leagueState } = useContext(LeagueContext);
+  const [leagueKey] = leagueState;
+  const queryClient = useQueryClient();
+  const data = queryClient.getQueryData(leagueKey);
+  const updatedLabel = formatUpdatedAt(data?.updatedAt);
+
   return (
     <Container className='subtext'>
-      <span>zutony.com/scores · ur mom league</span>
+      <span>
+        zutony.com/scores · ur mom league
+        {updatedLabel ? ` · Updated ${updatedLabel}` : ''}
+      </span>
       <span>
         Adapted from{' '}
         <a

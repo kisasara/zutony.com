@@ -81,7 +81,7 @@ function NavBar() {
 
           <RightMeta>
             {currentWeek ? (
-              <WeekLabel className='num subtext'>Wk {currentWeek}</WeekLabel>
+              <WeekLabel className='num subtext'>Week {currentWeek}</WeekLabel>
             ) : null}
             <SiteHomeBtn href='/' title='Back to zutony.com'>
               ← zutony.com
