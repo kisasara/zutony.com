@@ -401,7 +401,10 @@ def fetch_week_matchup_pairs(
 def parse_matchup_page(
     session: requests.Session, league_id: str, week: int, mid1: int, mid2: int
 ) -> list[dict[str, Any]]:
-    url = f"https://basketball.fantasysports.yahoo.com/nba/{league_id}/matchup?week={week}&mid1={mid1}&mid2={mid2}"
+    url = (
+        f"https://basketball.fantasysports.yahoo.com/nba/{league_id}/matchup"
+        f"?week={week}&mid1={mid1}&mid2={mid2}&date=totals"
+    )
     page = yahoo_fetch_html(session, url)
 
     tables = re.findall(r"<table[^>]*>(.*?)</table>", page, re.S | re.I)
