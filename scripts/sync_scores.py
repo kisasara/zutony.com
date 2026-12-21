@@ -610,6 +610,37 @@ def transform_espn_players(raw: dict[str, Any]) -> pd.DataFrame:
                         avg = {k: avg.get(k, 0) for k in category_ids}
                     row["stats" + period] = format_stats(avg)
 
+        if p.get("stats"):
+            year = max(d["seasonId"] for d in p["stats"])
+            proj_entries = [
+                d
+                for d in p["stats"]
+                if d.get("id") == f"10{year}"
+                or (
+                    d.get("statSourceId") == 1
+                    and d.get("statSplitTypeId") == 0
+                    and d.get("seasonId") == year
+                )
+            ]
+            if proj_entries:
+                proj_avg = proj_entries[0].get("averageStats")
+                if not proj_avg and proj_entries[0].get("stats"):
+                    raw_s = proj_entries[0]["stats"]
+                    gp = float(raw_s.get("42", 0) or 0)
+                    if gp > 0:
+                        proj_avg = {
+                            k: (
+                                raw_s.get(k, 0)
+                                if k in (FG_PER, FT_PER, THREE_PER)
+                                else float(raw_s.get(k, 0)) / gp
+                            )
+                            for k in (category_ids or raw_s.keys())
+                        }
+                if proj_avg:
+                    if category_ids:
+                        proj_avg = {k: proj_avg.get(k, 0) for k in category_ids}
+                    row["statsProjected"] = format_stats(proj_avg)
+
         rows.append(row)
 
     return pd.DataFrame.from_records(rows)

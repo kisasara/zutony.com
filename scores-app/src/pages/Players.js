@@ -73,6 +73,7 @@ function Players(props) {
   const [dateIdx, setDateIdx] = useState(-1);
   const [nightSort, setNightSort] = useState({ key: 'gs', asc: false });
   const [poolSort, setPoolSort] = useState({ key: 'rk', asc: true });
+  const [projSort, setProjSort] = useState({ key: 'rk', asc: true });
   const [selectedNorm, setSelectedNorm] = useState(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -103,6 +104,7 @@ function Players(props) {
         rk: p.totalRankingSeason ? Math.round(p.totalRankingSeason) : 999,
         zVals,
         all,
+        proj: p.statsProjected || null,
         player: p,
       };
     });
@@ -123,7 +125,7 @@ function Players(props) {
     const dirParam = params.get('dir');
     const playerParam = params.get('player');
 
-    if (viewParam === 'pool' || viewParam === 'nightly') {
+    if (viewParam === 'pool' || viewParam === 'nightly' || viewParam === 'proj') {
       setViewTab(viewParam);
     }
     if (faParam === '1') setOnlyFA(true);
@@ -145,7 +147,10 @@ function Players(props) {
       ? dates.length - 1
       : dateIdx;
   const activeDate = effectiveDateIdx >= 0 ? dates[effectiveDateIdx] : null;
-  const nightlyStats = activeDate ? byDate[activeDate]?.stats || [] : [];
+  const nightlyStats = useMemo(
+    () => (activeDate ? byDate[activeDate]?.stats || [] : []),
+    [activeDate, byDate]
+  );
 
   const filteredNightly = useMemo(() => {
     let list = [...nightlyStats];
@@ -195,6 +200,36 @@ function Players(props) {
     return list;
   }, [poolList, onlyFA, search, poolSort]);
 
+  const filteredProj = useMemo(() => {
+    let list = poolList.filter((p) => p.proj);
+    if (onlyFA) list = list.filter((p) => p.isFA);
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      list = list.filter(
+        (p) =>
+          p.name.toLowerCase().includes(q) ||
+          p.owner.toLowerCase().includes(q) ||
+          p.nbaTeam.toLowerCase().includes(q)
+      );
+    }
+    const { key, asc } = projSort;
+    list.sort((a, b) => {
+      const va =
+        key === 'rk' || key === 'name'
+          ? a[key]
+          : Number(a.proj?.[key] ?? -999);
+      const vb =
+        key === 'rk' || key === 'name'
+          ? b[key]
+          : Number(b.proj?.[key] ?? -999);
+      if (typeof va === 'string') {
+        return asc ? va.localeCompare(vb) : vb.localeCompare(va);
+      }
+      return asc ? va - vb : vb - va;
+    });
+    return list;
+  }, [poolList, onlyFA, search, projSort]);
+
   // Resolve currently selected player for Profile Card
   const activeProfile = useMemo(() => {
     const fallbackNorm =
@@ -241,6 +276,7 @@ function Players(props) {
         { label: 'Season', stats: pObj?.statsSeason },
         { label: 'Last 15', stats: pObj?.statsLast15 },
         { label: 'Last 7', stats: pObj?.statsLast7 },
+        { label: 'Proj', stats: pObj?.statsProjected },
       ],
       zVals,
       totalZ,
@@ -267,6 +303,14 @@ function Players(props) {
     );
   };
 
+  const toggleProjSort = (key) => {
+    setProjSort((prev) =>
+      prev.key === key
+        ? { key, asc: !prev.asc }
+        : { key, asc: key === 'rk' || key === 'name' || key === '11' }
+    );
+  };
+
   const nArrow = (k) =>
     nightSort.key === k ? (
       <SortArrow>{nightSort.asc ? '▲' : '▼'}</SortArrow>
@@ -274,6 +318,10 @@ function Players(props) {
   const pArrow = (k) =>
     poolSort.key === k ? (
       <SortArrow>{poolSort.asc ? '▲' : '▼'}</SortArrow>
+    ) : null;
+  const prArrow = (k) =>
+    projSort.key === k ? (
+      <SortArrow>{projSort.asc ? '▲' : '▼'}</SortArrow>
     ) : null;
 
   const renderProfileCard = (showClose) => {
@@ -437,6 +485,13 @@ function Players(props) {
                       onClick={() => setViewTab('pool')}
                     >
                       Season Z-Scores
+                    </ViewTab>
+                    <ViewTab
+                      type='button'
+                      $active={viewTab === 'proj'}
+                      onClick={() => setViewTab('proj')}
+                    >
+                      Projections
                     </ViewTab>
                   </TabGroup>
 
@@ -616,7 +671,7 @@ function Players(props) {
                         )}
                       </tbody>
                     </table>
-                  ) : (
+                  ) : viewTab === 'pool' ? (
                     <table className='zs-pl num'>
                       <thead>
                         <tr>
@@ -693,6 +748,85 @@ function Players(props) {
                             </tr>
                           );
                         })}
+                      </tbody>
+                    </table>
+                  ) : (
+                    <table className='zs-pl num'>
+                      <thead>
+                        <tr>
+                          <th
+                            className='sortable'
+                            style={{ textAlign: 'center' }}
+                            onClick={() => toggleProjSort('rk')}
+                          >
+                            Rk{prArrow('rk')}
+                          </th>
+                          <th
+                            className='l sortable'
+                            onClick={() => toggleProjSort('name')}
+                          >
+                            Player{prArrow('name')}
+                          </th>
+                          <th
+                            className='sortable'
+                            onClick={() => toggleProjSort('40')}
+                          >
+                            MIN{prArrow('40')}
+                          </th>
+                          {SPLIT_CATS.map((c) => (
+                            <th
+                              key={c.espnId}
+                              className='sortable'
+                              onClick={() => toggleProjSort(c.espnId)}
+                            >
+                              {c.label}
+                              {prArrow(c.espnId)}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredProj.length === 0 ? (
+                          <tr>
+                            <td colSpan={12} className='l subtext'>
+                              No projected stats available yet.
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredProj.map((p) => {
+                            const isSel = activeProfile?.norm === p.norm;
+                            return (
+                              <tr
+                                key={p.id}
+                                className={`clickable ${isSel ? 'sel' : ''}`}
+                                onClick={() => handleSelectRow(p.norm)}
+                              >
+                                <td
+                                  style={{ textAlign: 'center' }}
+                                  className='subtext'
+                                >
+                                  {p.rk < 999 ? p.rk : '—'}
+                                </td>
+                                <td className='l'>
+                                  <span className='zs-plink'>{p.name}</span>
+                                  <SubInline className='subtext'>
+                                    {' '}
+                                    {p.nbaTeam ? `${p.nbaTeam} · ` : ''}
+                                    {p.owner}
+                                  </SubInline>
+                                </td>
+                                <td>
+                                  {fmtSplitVal(p.proj, { espnId: '40' })}
+                                </td>
+                                {SPLIT_CATS.map((c) => (
+                                  <td key={c.espnId}>
+                                    {fmtSplitVal(p.proj, c)}
+                                  </td>
+                                ))}
+                              </tr>
+                            );
+                          })
+                        )}
                       </tbody>
                     </table>
                   )}
