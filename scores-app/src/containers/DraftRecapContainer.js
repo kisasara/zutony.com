@@ -6,9 +6,41 @@ import { getPercentageRange, mean } from '../utils/arrayMath';
 
 import styled from 'styled-components';
 
+const RATING_MODES = [
+  { value: 'Season', label: 'Mode: Season (9-Cat)' },
+  { value: 'SeasonNoTO', label: 'Mode: Season (No TO / 8-Cat)' },
+  { value: 'Last30', label: 'Mode: Last 30 (Month)' },
+  { value: 'Last15', label: 'Mode: Last 15 (2 Wks)' },
+  { value: 'Last7', label: 'Mode: Last 7 (Week)' },
+];
+
+function computePlayerRating(player, mode) {
+  if (!player) return null;
+
+  if (mode === 'SeasonNoTO') {
+    const ratings = player.statRatingsSeason;
+    if (!ratings) return null;
+    const sum = Object.entries(ratings)
+      .filter(([catId]) => catId !== '11' && catId !== '40')
+      .reduce((acc, [, v]) => acc + (typeof v === 'number' ? v : 0), 0);
+    return Math.round(sum * 100) / 100;
+  }
+
+  const totalKey = `totalRating${mode}`;
+  if (typeof player[totalKey] === 'number') {
+    return player[totalKey];
+  }
+  const ratings = player[`statRatings${mode}`];
+  if (!ratings) return null;
+  const sum = Object.entries(ratings)
+    .filter(([catId]) => catId !== '40')
+    .reduce((acc, [, v]) => acc + (typeof v === 'number' ? v : 0), 0);
+  return Math.round(sum * 100) / 100;
+}
+
 function DraftRecapContainer(props) {
   const [sortMode, setSortMode] = useState('round');
-  const [ejsChecked, setChecked] = useState(false);
+  const [ratingMode, setRatingMode] = useState('Season');
 
   const draft = props.draft;
   const teams = props.teams;
@@ -17,10 +49,24 @@ function DraftRecapContainer(props) {
 
   const sortList = ['round', 'team', 'ranking', 'difference'];
 
-  // const hasEjections = checkLeagueHasEjections(
-  //   props.settings[0]['categoryIds']
-  // );
-  const hasEjections = false;
+  // Compute dynamic ratings & rankings across all players for the selected mode
+  const ratedPlayers = players
+    .map((p) => ({
+      playerId: p.playerId,
+      rating: computePlayerRating(p, ratingMode),
+    }))
+    .filter((p) => typeof p.rating === 'number')
+    .sort((a, b) => b.rating - a.rating);
+
+  const ratingById = {};
+  const rankingById = {};
+  ratedPlayers.forEach((p, idx) => {
+    ratingById[p.playerId] = p.rating;
+    rankingById[p.playerId] =
+      idx > 0 && p.rating === ratedPlayers[idx - 1].rating
+        ? rankingById[ratedPlayers[idx - 1].playerId]
+        : idx + 1;
+  });
 
   // Adjusting raw data, calculating difference
   const data = draft.map((pick) => {
@@ -29,12 +75,14 @@ function DraftRecapContainer(props) {
       (player) => player.playerId === pick.playerId
     )[0];
 
-    const ranking = ejsChecked
-      ? player?.totalRankingSeason
-      : player?.totalRankingSeason;
-    const rating = ejsChecked
-      ? player?.totalRatingSeason
-      : player?.totalRatingSeason;
+    const rating =
+      ratingById[pick.playerId] !== undefined
+        ? ratingById[pick.playerId]
+        : null;
+    const ranking =
+      rankingById[pick.playerId] !== undefined
+        ? rankingById[pick.playerId]
+        : null;
     const difference = ranking ? pick.pickNumber - ranking : null;
 
     return {
@@ -46,6 +94,7 @@ function DraftRecapContainer(props) {
       difference: difference,
     };
   });
+
   const summaryData = teams.map((team) => {
     const teamDraft = data.filter((o) => o.teamId === team.teamId);
 
@@ -67,9 +116,6 @@ function DraftRecapContainer(props) {
   const handleSortChange = (e) => {
     setSortMode(e.target.value);
   };
-  const handleCheckbox = (e) => {
-    setChecked(!ejsChecked);
-  };
 
   return (
     <Container>
@@ -85,18 +131,16 @@ function DraftRecapContainer(props) {
             );
           })}
         </DropDown>
-        {hasEjections ? (
-          <Checkbox>
-            <input
-              type='checkbox'
-              checked={ejsChecked}
-              onChange={handleCheckbox}
-            />
-            Count Ejections
-          </Checkbox>
-        ) : (
-          <br />
-        )}
+        <DropDown
+          value={ratingMode}
+          onChange={(e) => setRatingMode(e.target.value)}
+        >
+          {RATING_MODES.map((m) => (
+            <option value={m.value} key={m.value}>
+              {m.label}
+            </option>
+          ))}
+        </DropDown>
       </Forms>
       <DraftRecapTable
         data={data}
@@ -117,6 +161,8 @@ const Forms = styled.div`
   display: flex;
   flex-direction: row;
   justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
 
   margin-top: 1.5rem;
   margin-bottom: 0.25rem;
@@ -124,19 +170,6 @@ const Forms = styled.div`
 
 const DropDown = styled.select`
   margin: 0 0.1rem;
-`;
-
-const Checkbox = styled.label`
-  display: flex;
-  flex-direction: row;
-  justify-content: center;
-  align-items: center;
-
-  input {
-    height: 16px;
-    width: 16px;
-    margin: 0 0.25rem;
-  }
 `;
 
 export default DraftRecapContainer;

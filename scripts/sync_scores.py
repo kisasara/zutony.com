@@ -130,6 +130,7 @@ NAME_ALIASES = {
     "robert williams": "robert williams iii",
     "ron holland": "ronald holland ii",
     "gg jackson": "gg jackson ii",
+    "jimmy butler iii": "jimmy butler",
 }
 
 
@@ -420,7 +421,28 @@ def parse_matchup_page(
             break
 
     if not summary_rows or len(summary_rows) < 2:
-        return []
+        return [
+            {
+                "week": week,
+                "teamId": tid,
+                "awayId": opp_id,
+                "won": False,
+                "fgMade": 0,
+                "fgAtt": 0,
+                "fgPer": 0.0,
+                "ftMade": 0,
+                "ftAtt": 0,
+                "ftPer": 0.0,
+                "threes": 0,
+                "rebs": 0,
+                "asts": 0,
+                "stls": 0,
+                "blks": 0,
+                "tos": 0,
+                "pts": 0,
+            }
+            for tid, opp_id in [(mid1, mid2), (mid2, mid1)]
+        ]
 
     def col(row: list[str], name: str) -> str:
         for idx, h in enumerate(headers):
@@ -667,31 +689,37 @@ def build_yahoo_week_schedule(season_year: int, nba_schedule: list[dict[str, Any
 def adjust_player_ratings(players: pd.DataFrame, category_ids: list[int]) -> pd.DataFrame:
     if players.empty:
         return players
-    cols = [
-        "statsSeason", "statsLast7", "statsLast15", "statsLast30",
-        "statRatingsSeason", "statRatingsLast7", "statRatingsLast15", "statRatingsLast30",
-    ]
-    cids = [cid for cid in category_ids if cid >= 0]
-    if int(FG_PER) in cids:
-        cids.extend([int(FG_MADE), int(FG_ATT)])
-    if int(FT_PER) in cids:
-        cids.extend([int(FT_MADE), int(FT_ATT)])
+    stats_cols = ["statsSeason", "statsLast7", "statsLast15", "statsLast30"]
+    rating_cols = ["statRatingsSeason", "statRatingsLast7", "statRatingsLast15", "statRatingsLast30"]
 
-    for col in cols:
+    scoring_cids = [cid for cid in category_ids if cid >= 0 and cid != int(MINS)]
+    stats_cids = list(category_ids)
+    if int(FG_PER) in stats_cids:
+        stats_cids.extend([int(FG_MADE), int(FG_ATT)])
+    if int(FT_PER) in stats_cids:
+        stats_cids.extend([int(FT_MADE), int(FT_ATT)])
+
+    for col in stats_cols:
         if col in players.columns:
             mask = players[col].notnull()
             players.loc[mask, col] = players.loc[mask, col].apply(
-                lambda d: {str(k): float(d.get(str(k), 0)) for k in cids}
+                lambda d: {str(k): float(d.get(str(k), 0)) for k in stats_cids}
             )
 
-    if "statRatingsSeason" in players.columns:
-        mask = players["statRatingsSeason"].notnull()
-        players.loc[mask, "totalRatingSeason"] = players.loc[mask, "statRatingsSeason"].apply(
-            lambda d: round(sum(d.values()), 2)
-        )
-        players.loc[mask, "totalRankingSeason"] = players.loc[mask, "totalRatingSeason"].rank(
-            method="min", ascending=False
-        )
+    for col in rating_cols:
+        if col in players.columns:
+            mask = players[col].notnull()
+            players.loc[mask, col] = players.loc[mask, col].apply(
+                lambda d: {str(k): float(d.get(str(k), 0)) for k in scoring_cids}
+            )
+            period = col.replace("statRatings", "")
+            players.loc[mask, f"totalRating{period}"] = players.loc[mask, col].apply(
+                lambda d: round(sum(d.values()), 2)
+            )
+            players.loc[mask, f"totalRanking{period}"] = players.loc[
+                mask, f"totalRating{period}"
+            ].rank(method="min", ascending=False)
+
     return players
 
 

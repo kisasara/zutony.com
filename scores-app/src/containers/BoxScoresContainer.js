@@ -50,6 +50,14 @@ function BoxScoresContainer(props) {
 
   const [week, setWeek] = useState(initialWeek);
   const [teamId, setTeamId] = useState(initTeamId);
+  const [projPeriod, setProjPeriod] = useState('Last15');
+
+  const projPeriodOptions = [
+    { value: 'Last7', label: 'Proj: Last 7 (Week)' },
+    { value: 'Last15', label: 'Proj: Last 15 (2 Wks)' },
+    { value: 'Last30', label: 'Proj: Last 30 (Month)' },
+    { value: 'Season', label: 'Proj: Season' },
+  ];
 
   const updatedDate = new Date(props.data.updatedAt)
     .toLocaleString('en-CA', { timeZone: 'America/New_York' })
@@ -188,10 +196,11 @@ function BoxScoresContainer(props) {
       p.gamesLeft = p.gameStatus.filter((s) => s === 1).length;
     }
 
+    const statsKey = `stats${projPeriod}`;
     cats.forEach((cat) => {
       p[cat.name] =
-        p.statsLast15 && p.gamesLeft > 0
-          ? p.statsLast15[cat.espnId] * p.gamesLeft
+        p[statsKey] && p.gamesLeft > 0
+          ? p[statsKey][cat.espnId] * p.gamesLeft
           : null;
     });
   });
@@ -290,6 +299,16 @@ function BoxScoresContainer(props) {
               </option>
             );
           })}
+        </DropDown>
+        <DropDown
+          value={projPeriod}
+          onChange={(e) => setProjPeriod(e.target.value)}
+        >
+          {projPeriodOptions.map((o) => (
+            <option value={o.value} key={o.value}>
+              {o.label}
+            </option>
+          ))}
         </DropDown>
       </DropDownList>
       <TablesList>
