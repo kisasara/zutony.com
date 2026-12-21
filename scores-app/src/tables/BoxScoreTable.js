@@ -300,6 +300,10 @@ const GameWrap = styled.span`
   align-items: center;
   justify-content: center;
   gap: 2px;
+
+  @media (max-width: 768px) {
+    gap: 4px;
+  }
 `;
 
 const GameCb = styled.input`
@@ -308,6 +312,11 @@ const GameCb = styled.input`
   margin: 0;
   cursor: pointer;
   accent-color: #2563eb;
+
+  @media (max-width: 768px) {
+    width: 16px;
+    height: 16px;
+  }
 
   &:disabled {
     cursor: default;
@@ -319,6 +328,11 @@ const GameEmpty = styled.span`
   display: inline-block;
   width: 13px;
   height: 13px;
+
+  @media (max-width: 768px) {
+    width: 16px;
+    height: 16px;
+  }
 `;
 
 export default BoxScoreTable;

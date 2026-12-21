@@ -1,4 +1,4 @@
-import React, { useContext } from 'react';
+import React, { useContext, useEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useQueryClient } from 'react-query';
 import styled from 'styled-components';
@@ -37,6 +37,7 @@ function BulbIcon({ isDark }) {
 
 function NavBar() {
   const location = useLocation();
+  const mobileNavRef = useRef(null);
   const { leagueState, themeState } = useContext(LeagueContext);
   const [leagueKey] = leagueState;
   const [isDark, toggleTheme] = themeState;
@@ -55,37 +56,62 @@ function NavBar() {
     return location.pathname.startsWith(to);
   };
 
+  useEffect(() => {
+    const activeEl = mobileNavRef.current?.querySelector('[data-active="true"]');
+    if (activeEl && activeEl.scrollIntoView) {
+      activeEl.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    }
+  }, [location.pathname]);
+
   return (
     <HeaderWrap>
       <NavShell>
-        <BrandLink to='/'>
-          zutony<Dot>.</Dot>scores
-        </BrandLink>
+        <TopRow>
+          <BrandLink to='/'>
+            zutony<Dot>.</Dot>scores
+          </BrandLink>
 
-        <NavLinks aria-label='Scores navigation'>
-          {NAV_LINKS.map((item) => (
-            <NavItem key={item.to} to={item.to} $active={isActive(item.to)}>
-              {item.label}
-            </NavItem>
-          ))}
-        </NavLinks>
+          <DesktopNav aria-label='Scores navigation'>
+            {NAV_LINKS.map((item) => (
+              <NavItem key={item.to} to={item.to} $active={isActive(item.to)}>
+                {item.label}
+              </NavItem>
+            ))}
+          </DesktopNav>
 
-        <RightMeta>
-          {currentWeek ? (
-            <WeekLabel className='num subtext'>Week {currentWeek}</WeekLabel>
-          ) : null}
-          <SiteHomeBtn href='/' title='Back to zutony.com'>
-            ← zutony.com
-          </SiteHomeBtn>
-          <ThemeBtn
-            type='button'
-            onClick={toggleTheme}
-            title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-            aria-label='Toggle light and dark mode'
-          >
-            <BulbIcon isDark={isDark} />
-          </ThemeBtn>
-        </RightMeta>
+          <RightMeta>
+            {currentWeek ? (
+              <WeekLabel className='num subtext'>Wk {currentWeek}</WeekLabel>
+            ) : null}
+            <SiteHomeBtn href='/' title='Back to zutony.com'>
+              ← zutony.com
+            </SiteHomeBtn>
+            <ThemeBtn
+              type='button'
+              onClick={toggleTheme}
+              title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              aria-label='Toggle light and dark mode'
+            >
+              <BulbIcon isDark={isDark} />
+            </ThemeBtn>
+          </RightMeta>
+        </TopRow>
+
+        <MobileNav ref={mobileNavRef} aria-label='Scores mobile navigation'>
+          {NAV_LINKS.map((item) => {
+            const active = isActive(item.to);
+            return (
+              <NavItem
+                key={item.to}
+                to={item.to}
+                $active={active}
+                data-active={active ? 'true' : 'false'}
+              >
+                {item.label}
+              </NavItem>
+            );
+          })}
+        </MobileNav>
       </NavShell>
     </HeaderWrap>
   );
@@ -97,21 +123,32 @@ const HeaderWrap = styled.header`
   margin: 0 auto;
   padding: 16px 20px 0 20px;
 
-  @media (max-width: 640px) {
-    padding: 12px 12px 0 12px;
+  @media (max-width: 768px) {
+    padding: 10px 10px 0 10px;
   }
 `;
 
 const NavShell = styled.div`
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 14px;
+  flex-direction: column;
   padding: 8px 16px;
   border-radius: 12px;
   background: var(--nav-bg);
   border: 1px solid var(--border);
+
+  @media (max-width: 768px) {
+    padding: 8px 12px;
+    border-radius: 10px;
+    gap: 8px;
+  }
+`;
+
+const TopRow = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
 `;
 
 const BrandLink = styled(Link)`
@@ -127,12 +164,34 @@ const Dot = styled.span`
   color: var(--accent);
 `;
 
-const NavLinks = styled.nav`
+const DesktopNav = styled.nav`
   display: flex;
   align-items: center;
   gap: 4px;
   overflow-x: auto;
-  max-width: 100%;
+
+  @media (max-width: 860px) {
+    display: none;
+  }
+`;
+
+const MobileNav = styled.nav`
+  display: none;
+
+  @media (max-width: 860px) {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-top: 6px;
+    border-top: 1px solid var(--border-soft);
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
 `;
 
 const NavItem = styled(Link)`
@@ -145,6 +204,7 @@ const NavItem = styled(Link)`
     props.$active ? 'var(--accent-soft)' : 'transparent'};
   text-decoration: none;
   white-space: nowrap;
+  flex-shrink: 0;
   transition: background 0.12s, color 0.12s;
 
   &:hover {
@@ -152,17 +212,23 @@ const NavItem = styled(Link)`
     background: ${(props) =>
       props.$active ? 'var(--accent-soft)' : 'var(--surface-2)'};
   }
+
+  @media (max-width: 860px) {
+    padding: 7px 11px;
+    font-size: 13px;
+  }
 `;
 
 const RightMeta = styled.div`
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-shrink: 0;
 `;
 
 const WeekLabel = styled.span`
   font-size: 12px;
+  white-space: nowrap;
 `;
 
 const SiteHomeBtn = styled.a`
@@ -172,7 +238,7 @@ const SiteHomeBtn = styled.a`
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 5px 10px;
+  padding: 5px 9px;
   text-decoration: none;
   white-space: nowrap;
   transition: border-color 0.12s, color 0.12s;
@@ -181,10 +247,17 @@ const SiteHomeBtn = styled.a`
     border-color: var(--accent);
     color: var(--accent-text);
   }
+
+  @media (max-width: 420px) {
+    font-size: 11.5px;
+    padding: 5px 7px;
+  }
 `;
 
 const ThemeBtn = styled.button`
   padding: 6px;
+  min-width: 32px;
+  min-height: 32px;
   border-radius: 8px;
   cursor: pointer;
   display: flex;

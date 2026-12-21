@@ -774,6 +774,14 @@ const ControlsGroup = styled.div`
   align-items: center;
   gap: 8px;
   padding-bottom: 8px;
+
+  @media (max-width: 640px) {
+    width: 100%;
+    > input {
+      flex: 1 1 100%;
+      width: 100% !important;
+    }
+  }
 `;
 
 const DateStepper = styled.div`

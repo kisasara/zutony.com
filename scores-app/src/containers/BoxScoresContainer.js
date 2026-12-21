@@ -353,6 +353,14 @@ const Controls = styled.div`
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+
+  @media (max-width: 640px) {
+    width: 100%;
+    > select {
+      flex: 1 1 130px;
+      max-width: 100%;
+    }
+  }
 `;
 
 export default BoxScoresContainer;

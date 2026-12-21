@@ -100,6 +100,8 @@ body {
   border: 1px solid var(--border);
   border-top: 3px solid var(--accent);
   border-radius: 0;
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* Rounded card frame (Matchup grid, comparison cards, profile card) */
@@ -108,6 +110,8 @@ body {
   border: 1px solid var(--border);
   border-radius: 10px;
   overflow: hidden;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .zs-card-head {
@@ -406,4 +410,75 @@ body.mode-light .z-neg-lo {
 code {
   font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
     monospace;
+}
+
+/* ======================= MOBILE SUPPORT (<= 768px) ======================= */
+.zs-tbl-frame,
+.zs-tbl-frame-inner,
+.zs-scroll-x {
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 768px) {
+  /* Prevent iOS Safari auto-zoom on focus & give comfortable thumb targets */
+  .zs-select,
+  .zs-input,
+  .zs-btn {
+    font-size: 14px;
+    min-height: 36px;
+    padding: 6px 10px;
+  }
+
+  /* Tighter card headers & panel padding on phones */
+  .zs-card-head {
+    padding: 7px 10px;
+  }
+  .zs-card-title {
+    font-size: 12.5px;
+  }
+
+  /* Keep first column visible while swiping across wide stat tables */
+  table.zs-dt th:first-child,
+  table.zs-dt td:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    box-shadow: 2px 0 4px -2px rgba(15, 23, 42, 0.25);
+  }
+  table.zs-dt th:first-child {
+    z-index: 3;
+  }
+
+  table.zs-pl th:first-child,
+  table.zs-pl td:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    background: var(--surface);
+    box-shadow: 2px 0 4px -2px rgba(0, 0, 0, 0.28);
+  }
+  table.zs-pl tbody tr:nth-child(even) td:first-child {
+    background: var(--zebra);
+  }
+  table.zs-pl tbody tr.sel td:first-child {
+    background: var(--accent-soft);
+  }
+  table.zs-pl th:first-child {
+    z-index: 3;
+    background: var(--surface-2);
+  }
+
+  /* Cap sticky Player/Team column width on narrow phones so stat columns stay visible */
+  table.zs-dt td.l:first-child,
+  table.zs-pl td.l:first-child {
+    max-width: 145px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Hide colSpan separator cell sticky artifacts */
+  table.zs-dt td[colspan] {
+    position: static !important;
+    box-shadow: none !important;
+  }
 }

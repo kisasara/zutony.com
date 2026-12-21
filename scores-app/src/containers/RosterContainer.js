@@ -186,10 +186,25 @@ const Controls = styled.div`
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+
+  @media (max-width: 640px) {
+    width: 100%;
+    > select {
+      flex: 1 1 120px;
+    }
+  }
 `;
 
 const DropdownWrap = styled.div`
   position: relative;
+
+  @media (max-width: 640px) {
+    width: 100%;
+    > button {
+      width: 100%;
+      text-align: left;
+    }
+  }
 `;
 
 const Menu = styled.div`
@@ -197,13 +212,19 @@ const Menu = styled.div`
   right: 0;
   top: calc(100% + 4px);
   z-index: 45;
-  width: 255px;
+  width: min(265px, calc(100vw - 32px));
   max-height: 290px;
   overflow-y: auto;
   background: var(--surface);
   border: 1px solid var(--border);
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
   padding: 6px;
+
+  @media (max-width: 640px) {
+    left: 0;
+    right: auto;
+    width: 100%;
+  }
 `;
 
 const MenuItem = styled.label`
