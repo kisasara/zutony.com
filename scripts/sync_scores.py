@@ -253,6 +253,14 @@ def parse_standings_and_week(home_html: str, league_id: str) -> tuple[list[dict[
     if not table_m:
         raise RuntimeError("Could not find #standingstable on Yahoo league page.")
 
+    managers_path = Path(__file__).resolve().parent / "managers.json"
+    managers_map: dict[str, str] = {}
+    if managers_path.exists():
+        try:
+            managers_map = json.loads(managers_path.read_text(encoding="utf-8"))
+        except Exception:
+            managers_map = {}
+
     teams: list[dict[str, Any]] = []
     for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", table_m.group(1), re.S | re.I):
         link_m = re.search(rf'href="[^"]*/nba/{re.escape(league_id)}/(\d+)"', tr)
@@ -276,7 +284,7 @@ def parse_standings_and_week(home_html: str, league_id: str) -> tuple[list[dict[
                 "seed": seed,
                 "wins": wins,
                 "losses": losses,
-                "firstName": team_name,
+                "firstName": managers_map.get(str(team_id), team_name),
                 "lastName": "",
             }
         )
