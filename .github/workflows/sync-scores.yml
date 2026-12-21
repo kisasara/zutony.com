@@ -2,8 +2,8 @@ name: Sync Scores (ur mom)
 
 on:
   schedule:
-    # Run every 2 hours (UTC)
-    - cron: '0 */2 * * *'
+    # Run hourly at :17 UTC (off-peak minute to avoid GitHub Actions :00 cron drops)
+    - cron: '17 * * * *'
   workflow_dispatch:
     inputs:
       force_full_sync:

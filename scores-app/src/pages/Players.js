@@ -355,7 +355,7 @@ function Players(props) {
         { label: 'Season', stats: pObj?.statsSeason },
         { label: 'Last 15', stats: pObj?.statsLast15 },
         { label: 'Last 7', stats: pObj?.statsLast7 },
-        { label: 'Proj', stats: pObj?.statsProjected },
+        { label: 'ESPN Proj', stats: pObj?.statsProjected },
       ],
       zVals,
       totalZ,
@@ -570,7 +570,7 @@ function Players(props) {
                       $active={viewTab === 'proj'}
                       onClick={() => setViewTab('proj')}
                     >
-                      Projections
+                      Stats &amp; Proj
                     </ViewTab>
                   </TabGroup>
 
@@ -628,17 +628,21 @@ function Players(props) {
                     {viewTab === 'proj' ? (
                       <select
                         className='zs-select'
-                        aria-label='Projection type'
+                        aria-label='Stat or projection mode'
                         value={projMode}
                         onChange={(e) => setProjMode(e.target.value)}
                       >
-                        <option value='espn'>ESPN Season (Avg)</option>
-                        <option value='restWeek'>Rest of Week (Total)</option>
-                        <option value='next7'>Next 7 Days (Total)</option>
-                        <option value='season'>Season Avg</option>
-                        <option value='last30'>Last 30 Avg</option>
-                        <option value='last15'>Last 15 Avg</option>
-                        <option value='last7'>Last 7 Avg</option>
+                        <optgroup label='Projections (ESPN)'>
+                          <option value='espn'>ESPN Projected (Per Game)</option>
+                          <option value='restWeek'>Rest of Week Projected (Total)</option>
+                          <option value='next7'>Next 7 Days Projected (Total)</option>
+                        </optgroup>
+                        <optgroup label='Actual Averages (Per Game)'>
+                          <option value='season'>Season Actual (Per Game)</option>
+                          <option value='last30'>Last 30 Days (Per Game)</option>
+                          <option value='last15'>Last 15 Days (Per Game)</option>
+                          <option value='last7'>Last 7 Days (Per Game)</option>
+                        </optgroup>
                       </select>
                     ) : null}
 
