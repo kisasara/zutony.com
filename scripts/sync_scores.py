@@ -545,7 +545,7 @@ def espn_fetch_players_and_daily(season_year: int) -> tuple[pd.DataFrame, pd.Dat
                     "sortPriority": 2,
                     "value": 0,
                 },
-                "limit": 250,
+                "limit": 400,
             }
         }
     )
@@ -620,6 +620,7 @@ def transform_espn_daily(raw: dict[str, Any]) -> pd.DataFrame:
         row: dict[str, Any] = {
             "playerId": str(player["id"]),
             "teamId": player.get("onTeamId", 0),
+            "proTeamId": player["player"].get("proTeamId", 0),
             "fullName": player["player"]["fullName"],
             "fgPer": stats.get(FG_PER, 0),
             "ftPer": stats.get(FT_PER, 0),
@@ -819,6 +820,50 @@ def build_daily_alerts(daily: pd.DataFrame, existing_board: dict[str, Any]) -> d
     return {d: board[d] for d in sorted_dates}
 
 
+def build_daily_boxscores(
+    daily: pd.DataFrame,
+    existing_boxscores: dict[str, Any],
+) -> dict[str, Any]:
+    boxes = dict(existing_boxscores or {})
+    if daily.empty:
+        return boxes
+
+    eastern = timezone(timedelta(hours=-5))
+    today_str = datetime.now(eastern).strftime("%Y-%m-%d")
+
+    played = daily[daily["mins"] > 0].copy()
+    if played.empty:
+        played = daily.copy()
+
+    compact_rows: list[dict[str, Any]] = []
+    for rec in clean_records(played):
+        compact_rows.append(
+            {
+                "playerId": rec.get("playerId"),
+                "proTeamId": rec.get("proTeamId", 0),
+                "fullName": rec.get("fullName"),
+                "fgMade": int(round(rec.get("fgMade", 0))),
+                "fgAtt": int(round(rec.get("fgAtt", 0))),
+                "ftMade": int(round(rec.get("ftMade", 0))),
+                "ftAtt": int(round(rec.get("ftAtt", 0))),
+                "threes": int(round(rec.get("threes", 0))),
+                "pts": int(round(rec.get("pts", 0))),
+                "rebs": int(round(rec.get("rebs", 0))),
+                "asts": int(round(rec.get("asts", 0))),
+                "stls": int(round(rec.get("stls", 0))),
+                "blks": int(round(rec.get("blks", 0))),
+                "tos": int(round(rec.get("tos", 0))),
+                "mins": int(round(rec.get("mins", 0))),
+                "ejs": int(round(rec.get("ejs", 0))),
+                "gs": round(float(rec.get("gs", 0)), 1),
+            }
+        )
+
+    boxes[today_str] = compact_rows
+    sorted_dates = sorted(boxes.keys())[-14:]
+    return {d: boxes[d] for d in sorted_dates}
+
+
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
@@ -992,8 +1037,12 @@ def main() -> int:
         if "!notice0" in existing_board[d_key]:
             existing_board.pop(d_key, None)
 
+    daily_boxscores = build_daily_boxscores(
+        espn_daily_df, existing_common.get("dailyBoxScores", {})
+    )
     common_payload = {
         "messageboard": build_daily_alerts(espn_daily_df, existing_board),
+        "dailyBoxScores": daily_boxscores,
         "nbaSchedule": nba_schedule,
         "matchupsSchedule": {
             "yahoo": yahoo_week_schedule,
@@ -1007,10 +1056,16 @@ def main() -> int:
         json.dumps(common_payload, separators=(",", ":")), encoding="utf-8"
     )
 
+    latest_box_count = (
+        len(daily_boxscores[sorted(daily_boxscores.keys())[-1]])
+        if daily_boxscores
+        else 0
+    )
     print(
         f"Wrote {output_dir / 'league.json'} "
         f"({len(league_payload['teams'])} teams, {len(league_payload['players'])} players, "
-        f"{len(league_payload['scoreboard'])} matchup rows) and {common_path}."
+        f"{len(league_payload['scoreboard'])} matchup rows) and {common_path} "
+        f"({latest_box_count} nightly box scores)."
     )
     return 0
 

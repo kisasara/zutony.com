@@ -56,7 +56,10 @@ function Home(props) {
     const latest = latestDate ? byDate[latestDate] : { stats: [], ejections: [] };
 
     const sortedDesc = [...latest.stats].sort((a, b) => b.gs - a.gs);
-    const sortedAsc = [...latest.stats].sort((a, b) => a.gs - b.gs);
+    const coldPool = latest.stats.filter((p) => (p.mins || 0) >= 20);
+    const sortedAsc = [...(coldPool.length >= 4 ? coldPool : latest.stats)].sort(
+      (a, b) => a.gs - b.gs
+    );
 
     const faPerf = sortedDesc.filter((p) => p.isFA).slice(0, 4);
     const faTrending = Object.values(lookups.playerById)

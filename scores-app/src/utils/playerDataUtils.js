@@ -82,93 +82,97 @@ export function buildOwnershipLookups(leagueData) {
 
 export function extractNightlyByDate(commonData, leagueData, lookups) {
   const mb = commonData?.messageboard || {};
-  const dates = Object.keys(mb).sort();
+  const boxes = commonData?.dailyBoxScores || {};
+  const dates = Array.from(
+    new Set([...Object.keys(mb), ...Object.keys(boxes)])
+  ).sort();
   const byDate = {};
 
+  const pushStatRow = (stats, seenNames, entry, prefix) => {
+    if (!entry?.fullName) return;
+    const norm = normName(entry.fullName);
+    if (!norm || seenNames.has(norm)) return;
+    seenNames.add(norm);
+
+    const matched = lookups.playerByNormName[norm];
+    const fallbackTeam = entry.teamId ? lookups.teamById[entry.teamId] : null;
+    const owner = matched
+      ? matched.owner
+      : fallbackTeam
+      ? fallbackTeam.firstName || fallbackTeam.fullTeamName
+      : 'FA';
+    const teamName = matched
+      ? matched.teamName
+      : fallbackTeam
+      ? fallbackTeam.fullTeamName
+      : 'Free Agent';
+    const isFA = matched ? matched.isFA : !fallbackTeam;
+    const nbaTeam =
+      matched?.nbaTeam ||
+      (entry.proTeamId ? PRO_TEAM_ABBREV[entry.proTeamId] || '' : '');
+
+    stats.push({
+      id: matched ? String(matched.playerId) : `${prefix}-${entry.playerId || norm}`,
+      norm,
+      name: entry.fullName,
+      nbaTeam,
+      owner,
+      teamName,
+      isFA,
+      fg: `${Math.round(entry.fgMade || 0)}/${Math.round(entry.fgAtt || 0)}`,
+      ft: `${Math.round(entry.ftMade || 0)}/${Math.round(entry.ftAtt || 0)}`,
+      mins: Math.round(entry.mins || 0),
+      threes: Math.round(entry.threes || 0),
+      pts: Math.round(entry.pts || 0),
+      rebs: Math.round(entry.rebs || 0),
+      asts: Math.round(entry.asts || 0),
+      stls: Math.round(entry.stls || 0),
+      blks: Math.round(entry.blks || 0),
+      tos: Math.round(entry.tos || 0),
+      gs: Number(entry.gs || 0),
+      player: matched || null,
+    });
+  };
+
   dates.forEach((date) => {
-    const entries = Object.values(mb[date] || {});
     const stats = [];
     const ejections = [];
+    const seenEjections = new Set();
     const seenNames = new Set();
 
+    // 1. Primary source: full dailyBoxScores slate (every NBA player who played)
+    const dayBoxes = boxes[date];
+    if (Array.isArray(dayBoxes)) {
+      dayBoxes.forEach((entry) => {
+        if (!entry) return;
+        if (entry.ejs > 0 && entry.fullName && !seenEjections.has(entry.fullName)) {
+          seenEjections.add(entry.fullName);
+          ejections.push(entry.fullName);
+        }
+        pushStatRow(stats, seenNames, entry, 'box');
+      });
+    }
+
+    // 2. Merge messageboard entries (ejections + fallback dates before dailyBoxScores existed)
+    const entries = Object.values(mb[date] || {});
     entries.forEach((entry) => {
       if (!entry) return;
       if (entry.type === 'ejection') {
-        if (entry.fullName) ejections.push(entry.fullName);
+        if (entry.fullName && !seenEjections.has(entry.fullName)) {
+          seenEjections.add(entry.fullName);
+          ejections.push(entry.fullName);
+        }
         return;
       }
-      if (entry.type === 'stat' && entry.fullName) {
-        const norm = normName(entry.fullName);
-        if (seenNames.has(norm)) return;
-        seenNames.add(norm);
-
-        const matched = lookups.playerByNormName[norm];
-        const fallbackTeam = entry.teamId ? lookups.teamById[entry.teamId] : null;
-        const owner = matched
-          ? matched.owner
-          : fallbackTeam
-          ? fallbackTeam.firstName || fallbackTeam.fullTeamName
-          : 'FA';
-        const teamName = matched
-          ? matched.teamName
-          : fallbackTeam
-          ? fallbackTeam.fullTeamName
-          : 'Free Agent';
-        const isFA = matched ? matched.isFA : !fallbackTeam;
-
-        stats.push({
-          id: matched ? String(matched.playerId) : `mb-${norm}`,
-          norm,
-          name: entry.fullName,
-          nbaTeam: matched?.nbaTeam || '',
-          owner,
-          teamName,
-          isFA,
-          fg: `${Math.round(entry.fgMade || 0)}/${Math.round(entry.fgAtt || 0)}`,
-          ft: `${Math.round(entry.ftMade || 0)}/${Math.round(entry.ftAtt || 0)}`,
-          mins: Math.round(entry.mins || 0),
-          threes: Math.round(entry.threes || 0),
-          pts: Math.round(entry.pts || 0),
-          rebs: Math.round(entry.rebs || 0),
-          asts: Math.round(entry.asts || 0),
-          stls: Math.round(entry.stls || 0),
-          blks: Math.round(entry.blks || 0),
-          tos: Math.round(entry.tos || 0),
-          gs: Number(entry.gs || 0),
-          player: matched || null,
-        });
+      if (entry.type === 'stat') {
+        pushStatRow(stats, seenNames, entry, 'mb');
       }
     });
 
-    // Also include league.daily unrostered performers on the latest date if not already present
+    // 3. Also include league.daily unrostered performers on the latest date if not already present
     if (date === dates[dates.length - 1] && Array.isArray(leagueData?.daily)) {
       leagueData.daily.forEach((entry) => {
-        if (!entry?.fullName) return;
-        const norm = normName(entry.fullName);
-        if (seenNames.has(norm)) return;
-        seenNames.add(norm);
-        const matched = lookups.playerByNormName[norm];
-        stats.push({
-          id: matched ? String(matched.playerId) : `daily-${norm}`,
-          norm,
-          name: entry.fullName,
-          nbaTeam: matched?.nbaTeam || '',
-          owner: matched ? matched.owner : 'FA',
-          teamName: matched ? matched.teamName : 'Free Agent',
-          isFA: matched ? matched.isFA : true,
-          fg: `${Math.round(entry.fgMade || 0)}/${Math.round(entry.fgAtt || 0)}`,
-          ft: `${Math.round(entry.ftMade || 0)}/${Math.round(entry.ftAtt || 0)}`,
-          mins: Math.round(entry.mins || 0),
-          threes: Math.round(entry.threes || 0),
-          pts: Math.round(entry.pts || 0),
-          rebs: Math.round(entry.rebs || 0),
-          asts: Math.round(entry.asts || 0),
-          stls: Math.round(entry.stls || 0),
-          blks: Math.round(entry.blks || 0),
-          tos: Math.round(entry.tos || 0),
-          gs: Number(entry.gs || 0),
-          player: matched || null,
-        });
+        pushStatRow(stats, seenNames, entry, 'daily');
       });
     }
 
