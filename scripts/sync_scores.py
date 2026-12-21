@@ -221,16 +221,19 @@ def clean_records(df: pd.DataFrame) -> list[dict[str, Any]]:
 def refresh_yahoo_access_token(
     client_id: str, client_secret: str, refresh_token: str
 ) -> str:
+    payload = {
+        "client_id": client_id,
+        "grant_type": "refresh_token",
+        "redirect_uri": "oob",
+        "refresh_token": refresh_token,
+    }
+    if client_secret:
+        payload["client_secret"] = client_secret
+
     res = requests.post(
         "https://api.login.yahoo.com/oauth2/get_token",
         headers={"Content-Type": "application/x-www-form-urlencoded"},
-        data={
-            "client_id": client_id,
-            "client_secret": client_secret,
-            "grant_type": "refresh_token",
-            "redirect_uri": "oob",
-            "refresh_token": refresh_token,
-        },
+        data=payload,
         timeout=30,
     )
     if res.status_code != 200:
@@ -778,7 +781,6 @@ def main() -> int:
         name
         for name, val in [
             ("YAHOO_CLIENT_ID", client_id),
-            ("YAHOO_CLIENT_SECRET", client_secret),
             ("YAHOO_REFRESH_TOKEN", refresh_token),
         ]
         if not val
