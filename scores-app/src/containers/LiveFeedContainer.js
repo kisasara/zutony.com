@@ -183,9 +183,25 @@ function computeStatDeltas(prev, curr) {
       const attStr = dA > 0 ? `+${dA}` : `${dA}`;
       // Made at least half of newly added attempts => good, missed => bad
       const isGood = dM > 0 && (dA <= 0 || dM / dA >= 0.5);
+
+      const prevPct = prev[attKey] > 0 ? prev[madeKey] / prev[attKey] : null;
+      const currPct = curr[attKey] > 0 ? curr[madeKey] / curr[attKey] : null;
+      let pctLabel = null;
+      let pctTone = isGood ? 'good' : 'bad';
+      if (currPct != null) {
+        const pctDiff = prevPct != null ? currPct - prevPct : currPct;
+        if (Math.abs(pctDiff) >= 0.0005) {
+          const absStr = Math.abs(pctDiff).toFixed(3).replace(/^0/, '');
+          pctLabel = pctDiff > 0 ? `+${absStr}` : `-${absStr}`;
+          pctTone = pctDiff > 0 ? 'good' : 'bad';
+        }
+      }
+
       deltas[key] = {
         label: `${madeStr}/${attStr}`,
         tone: isGood ? 'good' : 'bad',
+        pctLabel,
+        pctTone,
       };
     }
   };
@@ -1053,18 +1069,29 @@ function LiveFeedContainer({ data, commonData }) {
                             <ShotCell>
                               <ShotMain>
                                 <span>{fmtShotPct(made, att)}</span>
-                                {delta ? (
+                                {delta?.pctLabel ? (
                                   <DeltaBadge
-                                    key={delta.seq}
-                                    $tone={delta.tone}
+                                    key={`pct-${delta.seq}`}
+                                    $tone={delta.pctTone}
                                     className='num'
                                   >
-                                    {delta.label}
+                                    {delta.pctLabel}
                                   </DeltaBadge>
                                 ) : null}
                               </ShotMain>
                               <ShotFrac className='num'>
-                                {made}/{att}
+                                <span>
+                                  {made}/{att}
+                                </span>
+                                {delta?.label ? (
+                                  <SubDeltaBadge
+                                    key={`frac-${delta.seq}`}
+                                    $tone={delta.tone}
+                                    className='num'
+                                  >
+                                    {delta.label}
+                                  </SubDeltaBadge>
+                                ) : null}
                               </ShotFrac>
                             </ShotCell>
                           </StatTd>
@@ -1589,9 +1616,21 @@ const ShotMain = styled.div`
 `;
 
 const ShotFrac = styled.span`
+  display: inline-flex;
+  align-items: center;
   font-size: 9.5px;
   font-weight: 400;
   color: #64748b;
+`;
+
+const SubDeltaBadge = styled.span`
+  display: inline-block;
+  margin-left: 3px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  color: ${(props) => (props.$tone === 'good' ? '#15803d' : '#dc2626')};
+  animation: ${deltaPop} 5s ease forwards;
 `;
 
 const DeltaBadge = styled.span`
