@@ -1001,6 +1001,70 @@ function LiveFeedContainer({ data, commonData }) {
                             </tr>
                           </thead>
                           <tbody>
+                            {totals.activeCount > 0 ? (
+                              <TotalRow $hasDiff={Boolean(prevDiff)}>
+                                <td className='l'>
+                                  Today Total
+                                  <TotalPct className='num'>
+                                    FG {totals.fgPct} · FT {totals.ftPct}
+                                  </TotalPct>
+                                </td>
+                                <td>{totals.min}</td>
+                                {renderStatTd(totals.fg, totalDeltas.fg)}
+                                {renderStatTd(totals.ft, totalDeltas.ft)}
+                                {renderStatTd(totals.tpm, totalDeltas.tpm)}
+                                {renderStatTd(totals.reb, totalDeltas.reb)}
+                                {renderStatTd(totals.ast, totalDeltas.ast)}
+                                {renderStatTd(totals.stl, totalDeltas.stl)}
+                                {renderStatTd(totals.blk, totalDeltas.blk)}
+                                {renderStatTd(totals.to, totalDeltas.to)}
+                                {renderStatTd(totals.pts, totalDeltas.pts, undefined, true)}
+                              </TotalRow>
+                            ) : null}
+                            {prevDiff ? (
+                              <PrevDiffRow>
+                                <td
+                                  className='l'
+                                  style={{ background: prevDiff.labelBg }}
+                                  title={`Today vs previous slate (${prevDiff.prevDateLabel})`}
+                                >
+                                  Diff vs {prevDiff.prevDateLabel}
+                                  <PrevRecord className='num'>
+                                    {prevDiff.recordStr}
+                                  </PrevRecord>
+                                </td>
+                                <td style={{ background: NEUT_BG }}>
+                                  {fmtSignedInt(prevDiff.min)}
+                                </td>
+                                <td style={{ background: prevDiff.bgMap.fgPer }}>
+                                  {fmtSignedPct(prevDiff.fgPer)}
+                                </td>
+                                <td style={{ background: prevDiff.bgMap.ftPer }}>
+                                  {fmtSignedPct(prevDiff.ftPer)}
+                                </td>
+                                <td style={{ background: prevDiff.bgMap.tpm }}>
+                                  {fmtSignedInt(prevDiff.tpm)}
+                                </td>
+                                <td style={{ background: prevDiff.bgMap.reb }}>
+                                  {fmtSignedInt(prevDiff.reb)}
+                                </td>
+                                <td style={{ background: prevDiff.bgMap.ast }}>
+                                  {fmtSignedInt(prevDiff.ast)}
+                                </td>
+                                <td style={{ background: prevDiff.bgMap.stl }}>
+                                  {fmtSignedInt(prevDiff.stl)}
+                                </td>
+                                <td style={{ background: prevDiff.bgMap.blk }}>
+                                  {fmtSignedInt(prevDiff.blk)}
+                                </td>
+                                <td style={{ background: prevDiff.bgMap.to }}>
+                                  {fmtSignedInt(prevDiff.to)}
+                                </td>
+                                <td style={{ background: prevDiff.bgMap.pts }}>
+                                  {fmtSignedInt(prevDiff.pts)}
+                                </td>
+                              </PrevDiffRow>
+                            ) : null}
                             {liveData.livePlayerStats.map((ps) => {
                               const isSelected = focusedPlayerIds.includes(
                                 String(ps.playerId)
@@ -1110,70 +1174,6 @@ function LiveFeedContainer({ data, commonData }) {
                                 </tr>
                               );
                             })}
-                            {totals.activeCount > 0 ? (
-                              <TotalRow>
-                                <td className='l'>
-                                  Today Total
-                                  <TotalPct className='num'>
-                                    FG {totals.fgPct} · FT {totals.ftPct}
-                                  </TotalPct>
-                                </td>
-                                <td>{totals.min}</td>
-                                {renderStatTd(totals.fg, totalDeltas.fg)}
-                                {renderStatTd(totals.ft, totalDeltas.ft)}
-                                {renderStatTd(totals.tpm, totalDeltas.tpm)}
-                                {renderStatTd(totals.reb, totalDeltas.reb)}
-                                {renderStatTd(totals.ast, totalDeltas.ast)}
-                                {renderStatTd(totals.stl, totalDeltas.stl)}
-                                {renderStatTd(totals.blk, totalDeltas.blk)}
-                                {renderStatTd(totals.to, totalDeltas.to)}
-                                {renderStatTd(totals.pts, totalDeltas.pts, undefined, true)}
-                              </TotalRow>
-                            ) : null}
-                            {prevDiff ? (
-                              <PrevDiffRow>
-                                <td
-                                  className='l'
-                                  style={{ background: prevDiff.labelBg }}
-                                  title={`Today vs previous slate (${prevDiff.prevDateLabel})`}
-                                >
-                                  Diff vs {prevDiff.prevDateLabel}
-                                  <PrevRecord className='num'>
-                                    {prevDiff.recordStr}
-                                  </PrevRecord>
-                                </td>
-                                <td style={{ background: NEUT_BG }}>
-                                  {fmtSignedInt(prevDiff.min)}
-                                </td>
-                                <td style={{ background: prevDiff.bgMap.fgPer }}>
-                                  {fmtSignedPct(prevDiff.fgPer)}
-                                </td>
-                                <td style={{ background: prevDiff.bgMap.ftPer }}>
-                                  {fmtSignedPct(prevDiff.ftPer)}
-                                </td>
-                                <td style={{ background: prevDiff.bgMap.tpm }}>
-                                  {fmtSignedInt(prevDiff.tpm)}
-                                </td>
-                                <td style={{ background: prevDiff.bgMap.reb }}>
-                                  {fmtSignedInt(prevDiff.reb)}
-                                </td>
-                                <td style={{ background: prevDiff.bgMap.ast }}>
-                                  {fmtSignedInt(prevDiff.ast)}
-                                </td>
-                                <td style={{ background: prevDiff.bgMap.stl }}>
-                                  {fmtSignedInt(prevDiff.stl)}
-                                </td>
-                                <td style={{ background: prevDiff.bgMap.blk }}>
-                                  {fmtSignedInt(prevDiff.blk)}
-                                </td>
-                                <td style={{ background: prevDiff.bgMap.to }}>
-                                  {fmtSignedInt(prevDiff.to)}
-                                </td>
-                                <td style={{ background: prevDiff.bgMap.pts }}>
-                                  {fmtSignedInt(prevDiff.pts)}
-                                </td>
-                              </PrevDiffRow>
-                            ) : null}
                           </tbody>
                         </table>
                       );
@@ -1494,7 +1494,10 @@ const DeltaBadge = styled.span`
 const TotalRow = styled.tr`
   td {
     background: var(--dt-neut-bg);
-    border-top: 1.5px solid var(--dt-pair-border);
+    border-bottom: ${(props) =>
+      props.$hasDiff
+        ? '1px solid var(--dt-pair-border)'
+        : '2px solid var(--dt-pair-border)'};
     font-weight: 600;
     color: #0f172a;
   }
@@ -1508,7 +1511,7 @@ const TotalPct = styled.div`
 
 const PrevDiffRow = styled.tr`
   td {
-    border-top: 1px solid var(--dt-pair-border);
+    border-bottom: 2px solid var(--dt-pair-border);
     font-weight: 500;
     color: #0f172a;
   }
