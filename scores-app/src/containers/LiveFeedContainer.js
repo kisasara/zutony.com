@@ -125,6 +125,12 @@ const selectStyles = {
   }),
 };
 
+function fmtShotPct(made, att) {
+  if (!att || att <= 0) return '—';
+  const pct = made / att;
+  return pct >= 1 ? '1.000' : pct.toFixed(3).replace(/^0/, '');
+}
+
 function parseMadeAtt(val) {
   if (!val || typeof val !== 'string' || !val.includes('-')) return [0, 0];
   const [m, a] = val.split('-').map((n) => parseInt(n, 10) || 0);
@@ -1036,14 +1042,43 @@ function LiveFeedContainer({ data, commonData }) {
                         );
                       };
 
+                      const renderShotTd = (made, att, delta, baseBg) => {
+                        const cellBg = delta
+                          ? delta.tone === 'good'
+                            ? '#dcfce7'
+                            : '#fee2e2'
+                          : baseBg;
+                        return (
+                          <StatTd style={{ background: cellBg }}>
+                            <ShotCell>
+                              <ShotMain>
+                                <span>{fmtShotPct(made, att)}</span>
+                                {delta ? (
+                                  <DeltaBadge
+                                    key={delta.seq}
+                                    $tone={delta.tone}
+                                    className='num'
+                                  >
+                                    {delta.label}
+                                  </DeltaBadge>
+                                ) : null}
+                              </ShotMain>
+                              <ShotFrac className='num'>
+                                {made}/{att}
+                              </ShotFrac>
+                            </ShotCell>
+                          </StatTd>
+                        );
+                      };
+
                       return (
                         <table className='zs-dt'>
                           <thead>
                             <tr>
                               <th className='l'>Player</th>
                               <th>MIN</th>
-                              <th>FG</th>
-                              <th>FT</th>
+                              <th>FG%</th>
+                              <th>FT%</th>
                               <th>3PM</th>
                               <th>REB</th>
                               <th>AST</th>
@@ -1056,15 +1091,18 @@ function LiveFeedContainer({ data, commonData }) {
                           <tbody>
                             {totals.activeCount > 0 ? (
                               <TotalRow $hasDiff={Boolean(weekImpact)}>
-                                <td className='l'>
-                                  Today Total
-                                  <TotalPct className='num'>
-                                    FG {totals.fgPct} · FT {totals.ftPct}
-                                  </TotalPct>
-                                </td>
+                                <td className='l'>Today Total</td>
                                 <td>{totals.min}</td>
-                                {renderStatTd(totals.fg, totalDeltas.fg)}
-                                {renderStatTd(totals.ft, totalDeltas.ft)}
+                                {renderShotTd(
+                                  totals.fgm,
+                                  totals.fga,
+                                  totalDeltas.fg
+                                )}
+                                {renderShotTd(
+                                  totals.ftm,
+                                  totals.fta,
+                                  totalDeltas.ft
+                                )}
                                 {renderStatTd(totals.tpm, totalDeltas.tpm)}
                                 {renderStatTd(totals.reb, totalDeltas.reb)}
                                 {renderStatTd(totals.ast, totalDeltas.ast)}
@@ -1123,6 +1161,8 @@ function LiveFeedContainer({ data, commonData }) {
                                 String(ps.playerId)
                               );
                               const s = ps.stats;
+                              const [fgMade, fgAtt] = parseMadeAtt(s?.FG);
+                              const [ftMade, ftAtt] = parseMadeAtt(s?.FT);
                               const [threeMade] = parseMadeAtt(s?.['3PT']);
                               const rowBg = isSelected
                                 ? 'var(--dt-sel-bg)'
@@ -1163,13 +1203,15 @@ function LiveFeedContainer({ data, commonData }) {
                                       <td style={{ background: rowBg }}>
                                         {s.MIN || 0}
                                       </td>
-                                      {renderStatTd(
-                                        s.FG || '0-0',
+                                      {renderShotTd(
+                                        fgMade,
+                                        fgAtt,
                                         pDeltas.fg,
                                         rowBg
                                       )}
-                                      {renderStatTd(
-                                        s.FT || '0-0',
+                                      {renderShotTd(
+                                        ftMade,
+                                        ftAtt,
                                         pDeltas.ft,
                                         rowBg
                                       )}
@@ -1532,6 +1574,24 @@ const deltaPop = keyframes`
 
 const StatTd = styled.td`
   transition: background-color 0.35s ease;
+`;
+
+const ShotCell = styled.div`
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.15;
+`;
+
+const ShotMain = styled.div`
+  display: inline-flex;
+  align-items: center;
+`;
+
+const ShotFrac = styled.span`
+  font-size: 9.5px;
+  font-weight: 400;
+  color: #64748b;
 `;
 
 const DeltaBadge = styled.span`
