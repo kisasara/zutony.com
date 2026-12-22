@@ -805,6 +805,7 @@ def map_and_truncate_players(
     drafted_ids = set(draft["playerId"].astype(str)) if not draft.empty else set()
 
     p = players.copy()
+    p["espnId"] = p["playerId"].astype(str)
     p["normName"] = p["playerName"].map(normalize_name)
     p["yahooId"] = p["normName"].map(norm_to_yid)
     # Use Yahoo playerId when matched, otherwise keep ESPN id prefixed for unrostered trending players

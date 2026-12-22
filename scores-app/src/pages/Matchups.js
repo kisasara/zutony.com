@@ -18,7 +18,9 @@ function Matchups(props) {
 
   const isDataLoaded = data !== undefined && data !== null;
   const isCommonDataLoaded = commonData !== undefined && commonData !== null;
-  const isFetching = useIsFetching() > 0;
+  const isFetchingLeague = useIsFetching(leagueKey) > 0;
+  const isFetchingCommon = useIsFetching([leagueYear, 'common']) > 0;
+  const isFetching = isFetchingLeague || isFetchingCommon;
 
   const isLoading = !isDataLoaded || !isCommonDataLoaded || isFetching;
   const settingsData = isLoading ? null : data.settings;
