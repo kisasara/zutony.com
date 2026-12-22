@@ -70,20 +70,20 @@ body.mode-dark {
   --dt-sel-bg: #dbeafe;
 }
 
-/* Christmas Theme — Light Mode (Frosted Snow + Holly Crimson & Evergreen Pine) */
+/* Christmas Theme — Light Mode (Frosted Ice & Snow + Holly Crimson) */
 body.mode-light.theme-christmas {
-  --bg: #f2f6f3;
+  --bg: #eaf3fa;
   --surface: #ffffff;
-  --surface-2: #edf4ef;
+  --surface-2: #edf5fc;
   --nav-bg: #ffffff;
-  --border: #bdd0c3;
-  --border-soft: #dce8e0;
-  --tbl-outer: #3f6250;
-  --text: #0f1f17;
-  --text-2: #1c3126;
-  --muted: #385245;
-  --row-hover: #edf7f1;
-  --zebra: #f7faf8;
+  --border: #b6cfe4;
+  --border-soft: #d7e6f3;
+  --tbl-outer: #3d6380;
+  --text: #0f1d2a;
+  --text-2: #1c2e3f;
+  --muted: #385168;
+  --row-hover: #ebf5ff;
+  --zebra: #f5fafe;
   --accent: #c81e32;
   --accent-soft: #fde8eb;
   --accent-text: #9b1c2c;
@@ -91,17 +91,17 @@ body.mode-light.theme-christmas {
   --good-text: #14532d;
   --bad-bg: #fee2e2;
   --bad-text: #991b1b;
-  --fa-bg: #dcfce7;
-  --fa-text: #166534;
-  --dt-th-bg: #dce8e0;
-  --dt-th-border: #bdd0c3;
-  --dt-neut-bg: #f3f7f4;
-  --dt-neut-alt: #eaf1ec;
-  --dt-grid: #d4e2d9;
-  --dt-pair-border: #6f8f7c;
-  --dt-sep-bg: #2f5241;
+  --fa-bg: #e0f2fe;
+  --fa-text: #075985;
+  --dt-th-bg: #d9e8f5;
+  --dt-th-border: #b6cfe4;
+  --dt-neut-bg: #f2f7fc;
+  --dt-neut-alt: #e8f1f9;
+  --dt-grid: #cfe0ef;
+  --dt-pair-border: #6f91ad;
+  --dt-sep-bg: #365773;
   --dt-sel-bg: #fde8eb;
-  --snow-color: rgba(148, 184, 162, 0.55);
+  --snow-color: rgba(125, 175, 214, 0.55);
 }
 
 /* Christmas Theme — Dark Mode (Deep Evergreen Night + Festive Red & Warm Gold) */

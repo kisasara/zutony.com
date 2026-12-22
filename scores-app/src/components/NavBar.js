@@ -4,7 +4,7 @@ import { useQueryClient } from 'react-query';
 import styled from 'styled-components';
 
 import LeagueContext from './LeagueContext';
-import { CHRISTMAS_TOGGLE_ENABLED } from '../utils/featureFlags';
+import { CHRISTMAS_THEME_ENABLED } from '../utils/featureFlags';
 
 const NAV_LINKS = [
   { to: '/', label: 'Home' },
@@ -37,28 +37,6 @@ function BulbIcon({ isDark }) {
   );
 }
 
-function TreeIcon({ active }) {
-  return (
-    <svg
-      width='17'
-      height='17'
-      viewBox='0 0 24 24'
-      fill={active ? '#15803d' : 'none'}
-      stroke={active ? '#15803d' : 'currentColor'}
-      strokeWidth='1.9'
-      strokeLinecap='round'
-      strokeLinejoin='round'
-      aria-hidden='true'
-    >
-      <polygon points='12 2 6.5 10 10 10 5 17 19 17 14 10 17.5 10 12 2' />
-      <line x1='12' y1='17' x2='12' y2='22' />
-      {active ? <circle cx='12' cy='2.5' r='1.3' fill='#eab308' stroke='none' /> : null}
-      {active ? <circle cx='10.5' cy='12.5' r='1' fill='#ef4444' stroke='none' /> : null}
-      {active ? <circle cx='14' cy='14.5' r='1' fill='#facc15' stroke='none' /> : null}
-    </svg>
-  );
-}
-
 function formatUpdatedAt(iso) {
   if (!iso) return null;
   const normalized = /[zZ]|[+-]\d{2}:?\d{2}$/.test(iso) ? iso : `${iso}Z`;
@@ -75,10 +53,9 @@ function formatUpdatedAt(iso) {
 function NavBar() {
   const location = useLocation();
   const mobileNavRef = useRef(null);
-  const { leagueState, themeState, christmasState } = useContext(LeagueContext);
+  const { leagueState, themeState } = useContext(LeagueContext);
   const [leagueKey] = leagueState;
   const [isDark, toggleTheme] = themeState;
-  const [isChristmas, toggleChristmas] = christmasState || [false, () => {}];
 
   const queryClient = useQueryClient();
   const data = queryClient.getQueryData(leagueKey);
@@ -103,8 +80,8 @@ function NavBar() {
   }, [location.pathname]);
 
   return (
-    <HeaderWrap>
-      <NavShell $christmas={isChristmas}>
+    <HeaderWrap $christmas={CHRISTMAS_THEME_ENABLED}>
+      <NavShell $christmas={CHRISTMAS_THEME_ENABLED}>
         <TopRow>
           <BrandLink to='/'>
             zutony<Dot>.</Dot>scores
@@ -125,22 +102,6 @@ function NavBar() {
             <SiteHomeBtn href='/' title='Back to zutony.com'>
               ← zutony.com
             </SiteHomeBtn>
-            {CHRISTMAS_TOGGLE_ENABLED ? (
-              <ThemeBtn
-                type='button'
-                onClick={toggleChristmas}
-                $active={isChristmas}
-                aria-pressed={isChristmas}
-                title={
-                  isChristmas
-                    ? 'Turn off Christmas theme'
-                    : 'Turn on Christmas theme'
-                }
-                aria-label='Toggle Christmas theme'
-              >
-                <TreeIcon active={isChristmas} />
-              </ThemeBtn>
-            ) : null}
             <ThemeBtn
               type='button'
               onClick={toggleTheme}
@@ -182,10 +143,10 @@ const HeaderWrap = styled.header`
   width: 100%;
   max-width: 1280px;
   margin: 0 auto;
-  padding: 16px 20px 0 20px;
+  padding: ${(props) => (props.$christmas ? '28px 20px 0 20px' : '16px 20px 0 20px')};
 
   @media (max-width: 768px) {
-    padding: 10px 10px 0 10px;
+    padding: ${(props) => (props.$christmas ? '24px 10px 0 10px' : '10px 10px 0 10px')};
   }
 `;
 

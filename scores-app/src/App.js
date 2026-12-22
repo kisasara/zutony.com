@@ -12,12 +12,9 @@ import DraftRecap from './pages/DraftRecap';
 import Players from './pages/Players';
 import Error from './pages/Error';
 import LeagueContext from './components/LeagueContext';
-import Snowfall from './components/Snowfall';
+import ChristmasDecor from './components/ChristmasDecor';
 import { fetchDynamo, fetchFirebase } from './utils/webAPI';
-import {
-  CHRISTMAS_THEME_DEFAULT,
-  CHRISTMAS_TOGGLE_ENABLED,
-} from './utils/featureFlags';
+import { CHRISTMAS_THEME_ENABLED } from './utils/featureFlags';
 
 const maxWidth = 1280;
 
@@ -59,17 +56,6 @@ function App() {
     const saved = localStorage.getItem('zutony_scores_theme');
     return saved ? saved === 'dark' : false;
   });
-  const [isChristmas, setIsChristmas] = useState(() => {
-    if (!CHRISTMAS_TOGGLE_ENABLED && !CHRISTMAS_THEME_DEFAULT) return false;
-    const params = new URLSearchParams(
-      window.location.search || window.location.hash.split('?')[1] || ''
-    );
-    const xmasParam = params.get('xmas');
-    if (xmasParam === '1' || xmasParam === 'true') return true;
-    if (xmasParam === '0' || xmasParam === 'false') return false;
-    const saved = localStorage.getItem('zutony_scores_christmas');
-    return saved !== null ? saved === '1' : CHRISTMAS_THEME_DEFAULT;
-  });
 
   useEffect(() => {
     document.body.classList.remove('mode-dark', 'mode-light');
@@ -78,19 +64,16 @@ function App() {
   }, [isDark]);
 
   useEffect(() => {
-    document.body.classList.toggle('theme-christmas', isChristmas);
-    localStorage.setItem('zutony_scores_christmas', isChristmas ? '1' : '0');
-  }, [isChristmas]);
+    document.body.classList.toggle('theme-christmas', CHRISTMAS_THEME_ENABLED);
+  }, []);
 
   const toggleTheme = () => setIsDark((prev) => !prev);
-  const toggleChristmas = () => setIsChristmas((prev) => !prev);
 
   const contextValue = {
     defaultLeagueYear: defaultLeagueYear,
     leagueState: [leagueKey, setLeagueKey],
     modalState: [showLeagueModal, setShowLeagueModal],
     themeState: [isDark, toggleTheme],
-    christmasState: [isChristmas, toggleChristmas],
   };
 
   const status = queryClient.getQueryState(leagueKey);
@@ -100,7 +83,7 @@ function App() {
 
   return (
     <LeagueContext.Provider value={contextValue}>
-      {isChristmas ? <Snowfall /> : null}
+      {CHRISTMAS_THEME_ENABLED ? <ChristmasDecor isDark={isDark} /> : null}
       <QueryClientProvider client={queryClient}>
         <Switch>
           <Route
