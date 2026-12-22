@@ -9,6 +9,7 @@ const NAV_LINKS = [
   { to: '/', label: 'Home' },
   { to: '/scoreboard', label: 'Scoreboard' },
   { to: '/matchups', label: 'Matchups' },
+  { to: '/live', label: 'Live Feed' },
   { to: '/teams', label: 'Teams' },
   { to: '/compare', label: 'Compare' },
   { to: '/draft', label: 'Draft' },

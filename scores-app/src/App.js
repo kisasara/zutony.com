@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from 'react-query';
 import Home from './pages/Home';
 import Teams from './pages/Teams';
 import Matchups from './pages/Matchups';
+import LiveFeed from './pages/LiveFeed';
 import Scoreboard from './pages/Scoreboard';
 import Compare from './pages/Compare';
 import DraftRecap from './pages/DraftRecap';
@@ -94,6 +95,10 @@ function App() {
           <Route
             path='/matchups'
             render={(props) => <Matchups {...props} maxWidth={maxWidth} />}
+          />
+          <Route
+            path='/live'
+            render={(props) => <LiveFeed {...props} maxWidth={maxWidth} />}
           />
           <Route
             path='/compare'
