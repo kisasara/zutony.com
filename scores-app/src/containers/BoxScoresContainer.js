@@ -47,7 +47,11 @@ function BoxScoresContainer(props) {
     { value: 'Season', label: 'Proj: Season' },
   ];
 
-  const updatedDate = new Date(props.data.updatedAt)
+  const rawUpdatedAt = props.data.updatedAt || '';
+  const normalizedUpdatedAt = /[zZ]|[+-]\d{2}:?\d{2}$/.test(rawUpdatedAt)
+    ? rawUpdatedAt
+    : `${rawUpdatedAt}Z`;
+  const updatedDate = new Date(normalizedUpdatedAt)
     .toLocaleString('en-CA', { timeZone: 'America/New_York' })
     .split(',')[0];
 
@@ -66,9 +70,14 @@ function BoxScoresContainer(props) {
     endDate = scheduleDates[1] > endDate ? scheduleDates[1] : endDate;
   });
 
-  if (!startDate || !endDate) {
-    startDate = updatedDate;
-    endDate = updatedDate;
+  if (!startDate || !endDate || (week === currentWeek && endDate < updatedDate)) {
+    const [y, m, d] = updatedDate.split('-').map((n) => parseInt(n, 10));
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    const diffToMon = (dt.getUTCDay() + 6) % 7;
+    dt.setUTCDate(dt.getUTCDate() - diffToMon);
+    startDate = dt.toISOString().slice(0, 10);
+    dt.setUTCDate(dt.getUTCDate() + 6);
+    endDate = dt.toISOString().slice(0, 10);
   }
 
   nbaSchedule.forEach((g) => {

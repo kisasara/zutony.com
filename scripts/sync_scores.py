@@ -734,7 +734,11 @@ def fetch_nba_schedule(season_year: int) -> list[dict[str, Any]]:
     return schedule
 
 
-def build_yahoo_week_schedule(season_year: int, nba_schedule: list[dict[str, Any]]) -> dict[str, list[str]]:
+def build_yahoo_week_schedule(
+    season_year: int,
+    nba_schedule: list[dict[str, Any]],
+    current_week: int | None = None,
+) -> dict[str, list[str]]:
     # Derive Monday of the NBA opening week from nba_schedule, or fall back to Oct 19
     if nba_schedule:
         first_date = date.fromisoformat(nba_schedule[0]["date"])
@@ -742,10 +746,22 @@ def build_yahoo_week_schedule(season_year: int, nba_schedule: list[dict[str, Any
     else:
         week1_monday = date(season_year - 1, 10, 19)
 
+    eastern = timezone(timedelta(hours=-5))
+    today_et = datetime.now(eastern).date()
+    current_monday = today_et - timedelta(days=today_et.weekday())
+
     sched: dict[str, list[str]] = {}
     for w in range(1, 26):
-        s = week1_monday + timedelta(days=(w - 1) * 7)
-        e = s + timedelta(days=6)
+        if current_week and w >= current_week:
+            s = current_monday + timedelta(days=(w - current_week) * 7)
+            e = s + timedelta(days=6)
+        else:
+            s = week1_monday + timedelta(days=(w - 1) * 7)
+            e = s + timedelta(days=6)
+            # If the prior week was a 2-week Yahoo period (e.g. NBA Cup / All-Star),
+            # stretch its end date up to the day before current_monday.
+            if current_week and w == current_week - 1 and e < current_monday - timedelta(days=1):
+                e = current_monday - timedelta(days=1)
         sched[str(w)] = [s.isoformat(), e.isoformat()]
     return sched
 
@@ -1115,7 +1131,7 @@ def main() -> int:
     print(f"Fetching ESPN public NBA stats & schedule for season {season_year}...")
     espn_players_df, espn_daily_df, current_scoring_period = espn_fetch_players_and_daily(season_year)
     nba_schedule = fetch_nba_schedule(season_year)
-    yahoo_week_schedule = build_yahoo_week_schedule(season_year, nba_schedule)
+    yahoo_week_schedule = build_yahoo_week_schedule(season_year, nba_schedule, current_week)
 
     rosters_df = pd.DataFrame.from_records(roster_rows)
     draft_df = pd.DataFrame.from_records(draft_rows)
