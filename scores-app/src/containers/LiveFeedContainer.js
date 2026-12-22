@@ -5,11 +5,19 @@ import styled, { keyframes } from 'styled-components';
 
 import TooltipHeader from '../components/TooltipHeader';
 import {
+  getHSLColor,
+  WIN_BG,
+  LOSS_BG,
+  TIE_BG,
+  NEUT_BG,
+} from '../utils/colorsUtil';
+import {
   buildTeamLiveData,
   fetchEspnGameSummary,
   fetchEspnScoreboard,
   formatEasternDateParam,
   getTeamRosterPlayers,
+  normalizePlayerName,
 } from '../utils/liveFeedUtils';
 
 function escapeRegExp(str) {
@@ -249,7 +257,101 @@ function summarizeLiveTotals(livePlayerStats) {
   };
 }
 
-function LiveFeedContainer({ data }) {
+function formatIsoDateFromParam(yyyymmdd) {
+  if (!yyyymmdd || yyyymmdd.length !== 8) return '';
+  return `${yyyymmdd.slice(0, 4)}-${yyyymmdd.slice(4, 6)}-${yyyymmdd.slice(6, 8)}`;
+}
+
+function formatShortDate(iso) {
+  if (!iso || iso.length < 10) return '';
+  const m = parseInt(iso.slice(5, 7), 10);
+  const d = parseInt(iso.slice(8, 10), 10);
+  return `${m}/${d}`;
+}
+
+function summarizePrevDayTotals(teamPlayers, dailyBoxScores, selectedDateIso) {
+  if (!dailyBoxScores || !selectedDateIso) return null;
+  const availableDates = Object.keys(dailyBoxScores)
+    .filter((d) => d < selectedDateIso && (dailyBoxScores[d]?.length || 0) > 0)
+    .sort();
+  if (availableDates.length === 0) return null;
+
+  const prevDateIso = availableDates[availableDates.length - 1];
+  const rows = dailyBoxScores[prevDateIso] || [];
+
+  const espnIds = new Set();
+  const normNames = new Set();
+  teamPlayers.forEach((p) => {
+    if (p.espnId) espnIds.add(String(p.espnId));
+    if (p.normName) normNames.add(p.normName);
+  });
+
+  let min = 0;
+  let fgm = 0;
+  let fga = 0;
+  let ftm = 0;
+  let fta = 0;
+  let tpm = 0;
+  let reb = 0;
+  let ast = 0;
+  let stl = 0;
+  let blk = 0;
+  let to = 0;
+  let pts = 0;
+  let count = 0;
+
+  rows.forEach((r) => {
+    const rid = r.playerId ? String(r.playerId) : '';
+    const rNorm = normalizePlayerName(r.fullName || '');
+    if (!espnIds.has(rid) && !normNames.has(rNorm)) return;
+    count += 1;
+    min += Number(r.mins) || 0;
+    fgm += Number(r.fgMade) || 0;
+    fga += Number(r.fgAtt) || 0;
+    ftm += Number(r.ftMade) || 0;
+    fta += Number(r.ftAtt) || 0;
+    tpm += Number(r.threes) || 0;
+    reb += Number(r.rebs) || 0;
+    ast += Number(r.asts) || 0;
+    stl += Number(r.stls) || 0;
+    blk += Number(r.blks) || 0;
+    to += Number(r.tos) || 0;
+    pts += Number(r.pts) || 0;
+  });
+
+  return {
+    prevDateIso,
+    count,
+    min,
+    fgm,
+    fga,
+    fgPer: fga > 0 ? fgm / fga : null,
+    ftm,
+    fta,
+    ftPer: fta > 0 ? ftm / fta : null,
+    tpm,
+    reb,
+    ast,
+    stl,
+    blk,
+    to,
+    pts,
+  };
+}
+
+function fmtSignedInt(val) {
+  if (val === 0) return '0';
+  return val > 0 ? `+${val}` : `${val}`;
+}
+
+function fmtSignedPct(val) {
+  if (val == null || Number.isNaN(val)) return '—';
+  if (Math.abs(val) < 0.0005) return '0.000';
+  const prefix = val > 0 ? '+' : '';
+  return `${prefix}${val.toFixed(3)}`;
+}
+
+function LiveFeedContainer({ data, commonData }) {
   const { teams = [], players = [], rosters = [], scoreboard = [], settings = [] } = data;
   const currentWeek = settings?.[0]?.currentWeek;
 
@@ -288,6 +390,11 @@ function LiveFeedContainer({ data }) {
     () => formatEasternDateParam(dateOffset),
     [dateOffset]
   );
+  const selectedDateIso = useMemo(
+    () => formatIsoDateFromParam(dateParam),
+    [dateParam]
+  );
+  const dailyBoxScores = commonData?.dailyBoxScores;
 
   // Deduplicated list of current-week H2H matchups
   const currentWeekMatchups = useMemo(() => {
@@ -758,8 +865,91 @@ function LiveFeedContainer({ data }) {
                       const totals = summarizeLiveTotals(
                         liveData.livePlayerStats
                       );
+                      const prevTotals = summarizePrevDayTotals(
+                        rosterByTeamId[tid] || [],
+                        dailyBoxScores,
+                        selectedDateIso
+                      );
                       const totalKey = `${dateParam}:${tid}:total`;
                       const totalDeltas = statDeltas[totalKey] || {};
+
+                      let prevDiff = null;
+                      if (totals.activeCount > 0 && prevTotals) {
+                        const currFgPer =
+                          totals.fga > 0 ? totals.fgm / totals.fga : null;
+                        const currFtPer =
+                          totals.fta > 0 ? totals.ftm / totals.fta : null;
+                        const fgPerDiff =
+                          currFgPer != null && prevTotals.fgPer != null
+                            ? currFgPer - prevTotals.fgPer
+                            : null;
+                        const ftPerDiff =
+                          currFtPer != null && prevTotals.ftPer != null
+                            ? currFtPer - prevTotals.ftPer
+                            : null;
+
+                        const catDiffs = [
+                          { key: 'fgPer', val: fgPerDiff, scale: 0.1, inverse: false },
+                          { key: 'ftPer', val: ftPerDiff, scale: 0.15, inverse: false },
+                          { key: 'tpm', val: totals.tpm - prevTotals.tpm, scale: 8, inverse: false },
+                          { key: 'reb', val: totals.reb - prevTotals.reb, scale: 25, inverse: false },
+                          { key: 'ast', val: totals.ast - prevTotals.ast, scale: 15, inverse: false },
+                          { key: 'stl', val: totals.stl - prevTotals.stl, scale: 5, inverse: false },
+                          { key: 'blk', val: totals.blk - prevTotals.blk, scale: 5, inverse: false },
+                          { key: 'to', val: totals.to - prevTotals.to, scale: 8, inverse: true },
+                          { key: 'pts', val: totals.pts - prevTotals.pts, scale: 50, inverse: false },
+                        ];
+
+                        let wins = 0;
+                        let losses = 0;
+                        let ties = 0;
+                        catDiffs.forEach((c) => {
+                          if (c.val == null) return;
+                          if (Math.abs(c.val) < 1e-6) {
+                            ties += 1;
+                          } else if (c.inverse ? c.val < 0 : c.val > 0) {
+                            wins += 1;
+                          } else {
+                            losses += 1;
+                          }
+                        });
+
+                        const recordStr =
+                          ties > 0
+                            ? `${wins}-${losses}-${ties}`
+                            : `${wins}-${losses}`;
+                        const labelBg =
+                          wins > losses
+                            ? WIN_BG
+                            : losses > wins
+                            ? LOSS_BG
+                            : TIE_BG;
+
+                        const bgMap = {};
+                        catDiffs.forEach((c) => {
+                          bgMap[c.key] =
+                            c.val == null
+                              ? NEUT_BG
+                              : getHSLColor(c.val, -c.scale, c.scale, c.inverse);
+                        });
+
+                        prevDiff = {
+                          prevDateLabel: formatShortDate(prevTotals.prevDateIso),
+                          recordStr,
+                          labelBg,
+                          min: totals.min - prevTotals.min,
+                          fgPer: fgPerDiff,
+                          ftPer: ftPerDiff,
+                          tpm: totals.tpm - prevTotals.tpm,
+                          reb: totals.reb - prevTotals.reb,
+                          ast: totals.ast - prevTotals.ast,
+                          stl: totals.stl - prevTotals.stl,
+                          blk: totals.blk - prevTotals.blk,
+                          to: totals.to - prevTotals.to,
+                          pts: totals.pts - prevTotals.pts,
+                          bgMap,
+                        };
+                      }
 
                       const renderStatTd = (
                         val,
@@ -939,6 +1129,50 @@ function LiveFeedContainer({ data }) {
                                 {renderStatTd(totals.to, totalDeltas.to)}
                                 {renderStatTd(totals.pts, totalDeltas.pts, undefined, true)}
                               </TotalRow>
+                            ) : null}
+                            {prevDiff ? (
+                              <PrevDiffRow>
+                                <td
+                                  className='l'
+                                  style={{ background: prevDiff.labelBg }}
+                                  title={`Today vs previous slate (${prevDiff.prevDateLabel})`}
+                                >
+                                  Diff vs {prevDiff.prevDateLabel}
+                                  <PrevRecord className='num'>
+                                    {prevDiff.recordStr}
+                                  </PrevRecord>
+                                </td>
+                                <td style={{ background: NEUT_BG }}>
+                                  {fmtSignedInt(prevDiff.min)}
+                                </td>
+                                <td style={{ background: prevDiff.bgMap.fgPer }}>
+                                  {fmtSignedPct(prevDiff.fgPer)}
+                                </td>
+                                <td style={{ background: prevDiff.bgMap.ftPer }}>
+                                  {fmtSignedPct(prevDiff.ftPer)}
+                                </td>
+                                <td style={{ background: prevDiff.bgMap.tpm }}>
+                                  {fmtSignedInt(prevDiff.tpm)}
+                                </td>
+                                <td style={{ background: prevDiff.bgMap.reb }}>
+                                  {fmtSignedInt(prevDiff.reb)}
+                                </td>
+                                <td style={{ background: prevDiff.bgMap.ast }}>
+                                  {fmtSignedInt(prevDiff.ast)}
+                                </td>
+                                <td style={{ background: prevDiff.bgMap.stl }}>
+                                  {fmtSignedInt(prevDiff.stl)}
+                                </td>
+                                <td style={{ background: prevDiff.bgMap.blk }}>
+                                  {fmtSignedInt(prevDiff.blk)}
+                                </td>
+                                <td style={{ background: prevDiff.bgMap.to }}>
+                                  {fmtSignedInt(prevDiff.to)}
+                                </td>
+                                <td style={{ background: prevDiff.bgMap.pts }}>
+                                  {fmtSignedInt(prevDiff.pts)}
+                                </td>
+                              </PrevDiffRow>
                             ) : null}
                           </tbody>
                         </table>
@@ -1270,6 +1504,21 @@ const TotalPct = styled.div`
   font-size: 10px;
   font-weight: 500;
   color: #475569;
+`;
+
+const PrevDiffRow = styled.tr`
+  td {
+    border-top: 1px solid var(--dt-pair-border);
+    font-weight: 500;
+    color: #0f172a;
+  }
+`;
+
+const PrevRecord = styled.span`
+  margin-left: 6px;
+  font-weight: 700;
+  font-size: 11px;
+  color: #0f172a;
 `;
 
 const FilterBanner = styled.div`

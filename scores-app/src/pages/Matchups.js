@@ -64,7 +64,7 @@ function Matchups(props) {
           </TabBar>
 
           {activeTab === 'live' ? (
-            <LiveFeedContainer data={data} />
+            <LiveFeedContainer data={data} commonData={commonData} />
           ) : (
             <BoxScoresContainer data={data} commonData={commonData} />
           )}
