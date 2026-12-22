@@ -262,22 +262,44 @@ function formatIsoDateFromParam(yyyymmdd) {
   return `${yyyymmdd.slice(0, 4)}-${yyyymmdd.slice(4, 6)}-${yyyymmdd.slice(6, 8)}`;
 }
 
-function formatShortDate(iso) {
-  if (!iso || iso.length < 10) return '';
-  const m = parseInt(iso.slice(5, 7), 10);
-  const d = parseInt(iso.slice(8, 10), 10);
-  return `${m}/${d}`;
+function findWeekRangeForDate(selectedDateIso, matchupsSchedule, platform) {
+  if (!selectedDateIso) return null;
+  const platSched = matchupsSchedule?.[platform] || matchupsSchedule?.yahoo || {};
+  for (const [wk, range] of Object.entries(platSched)) {
+    if (Array.isArray(range) && range.length >= 2) {
+      if (selectedDateIso >= range[0] && selectedDateIso <= range[1]) {
+        return { weekNum: wk, startIso: range[0], endIso: range[1] };
+      }
+    }
+  }
+  // Fallback: Monday of selectedDateIso's calendar week
+  const [y, m, d] = selectedDateIso.split('-').map((n) => parseInt(n, 10));
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  const day = dt.getUTCDay(); // 0=Sun..6=Sat
+  const diffToMon = (day + 6) % 7;
+  dt.setUTCDate(dt.getUTCDate() - diffToMon);
+  const startIso = dt.toISOString().slice(0, 10);
+  dt.setUTCDate(dt.getUTCDate() + 6);
+  const endIso = dt.toISOString().slice(0, 10);
+  return { weekNum: null, startIso, endIso };
 }
 
-function summarizePrevDayTotals(teamPlayers, dailyBoxScores, selectedDateIso) {
-  if (!dailyBoxScores || !selectedDateIso) return null;
-  const availableDates = Object.keys(dailyBoxScores)
-    .filter((d) => d < selectedDateIso && (dailyBoxScores[d]?.length || 0) > 0)
-    .sort();
-  if (availableDates.length === 0) return null;
+function summarizePriorWeekTotals(
+  teamPlayers,
+  dailyBoxScores,
+  selectedDateIso,
+  weekRange
+) {
+  if (!selectedDateIso || !weekRange) return null;
 
-  const prevDateIso = availableDates[availableDates.length - 1];
-  const rows = dailyBoxScores[prevDateIso] || [];
+  const priorDates = Object.keys(dailyBoxScores || {})
+    .filter(
+      (d) =>
+        d >= weekRange.startIso &&
+        d < selectedDateIso &&
+        (dailyBoxScores[d]?.length || 0) > 0
+    )
+    .sort();
 
   const espnIds = new Set();
   const normNames = new Set();
@@ -298,30 +320,30 @@ function summarizePrevDayTotals(teamPlayers, dailyBoxScores, selectedDateIso) {
   let blk = 0;
   let to = 0;
   let pts = 0;
-  let count = 0;
 
-  rows.forEach((r) => {
-    const rid = r.playerId ? String(r.playerId) : '';
-    const rNorm = normalizePlayerName(r.fullName || '');
-    if (!espnIds.has(rid) && !normNames.has(rNorm)) return;
-    count += 1;
-    min += Number(r.mins) || 0;
-    fgm += Number(r.fgMade) || 0;
-    fga += Number(r.fgAtt) || 0;
-    ftm += Number(r.ftMade) || 0;
-    fta += Number(r.ftAtt) || 0;
-    tpm += Number(r.threes) || 0;
-    reb += Number(r.rebs) || 0;
-    ast += Number(r.asts) || 0;
-    stl += Number(r.stls) || 0;
-    blk += Number(r.blks) || 0;
-    to += Number(r.tos) || 0;
-    pts += Number(r.pts) || 0;
+  priorDates.forEach((dt) => {
+    (dailyBoxScores[dt] || []).forEach((r) => {
+      const rid = r.playerId ? String(r.playerId) : '';
+      const rNorm = normalizePlayerName(r.fullName || '');
+      if (!espnIds.has(rid) && !normNames.has(rNorm)) return;
+      min += Number(r.mins) || 0;
+      fgm += Number(r.fgMade) || 0;
+      fga += Number(r.fgAtt) || 0;
+      ftm += Number(r.ftMade) || 0;
+      fta += Number(r.ftAtt) || 0;
+      tpm += Number(r.threes) || 0;
+      reb += Number(r.rebs) || 0;
+      ast += Number(r.asts) || 0;
+      stl += Number(r.stls) || 0;
+      blk += Number(r.blks) || 0;
+      to += Number(r.tos) || 0;
+      pts += Number(r.pts) || 0;
+    });
   });
 
   return {
-    prevDateIso,
-    count,
+    weekNum: weekRange.weekNum,
+    priorDaysCount: priorDates.length,
     min,
     fgm,
     fga,
@@ -352,7 +374,14 @@ function fmtSignedPct(val) {
 }
 
 function LiveFeedContainer({ data, commonData }) {
-  const { teams = [], players = [], rosters = [], scoreboard = [], settings = [] } = data;
+  const {
+    teams = [],
+    players = [],
+    rosters = [],
+    scoreboard = [],
+    settings = [],
+    platform = 'yahoo',
+  } = data;
   const currentWeek = settings?.[0]?.currentWeek;
 
   // Default to the user's saved team + their current-week opponent
@@ -395,6 +424,11 @@ function LiveFeedContainer({ data, commonData }) {
     [dateParam]
   );
   const dailyBoxScores = commonData?.dailyBoxScores;
+  const matchupsSchedule = commonData?.matchupsSchedule;
+  const selectedWeekRange = useMemo(
+    () => findWeekRangeForDate(selectedDateIso, matchupsSchedule, platform),
+    [selectedDateIso, matchupsSchedule, platform]
+  );
 
   // Deduplicated list of current-week H2H matchups
   const currentWeekMatchups = useMemo(() => {
@@ -865,88 +899,107 @@ function LiveFeedContainer({ data, commonData }) {
                       const totals = summarizeLiveTotals(
                         liveData.livePlayerStats
                       );
-                      const prevTotals = summarizePrevDayTotals(
+                      const priorWeek = summarizePriorWeekTotals(
                         rosterByTeamId[tid] || [],
                         dailyBoxScores,
-                        selectedDateIso
+                        selectedDateIso,
+                        selectedWeekRange
                       );
                       const totalKey = `${dateParam}:${tid}:total`;
                       const totalDeltas = statDeltas[totalKey] || {};
 
-                      let prevDiff = null;
-                      if (totals.activeCount > 0 && prevTotals) {
-                        const currFgPer =
-                          totals.fga > 0 ? totals.fgm / totals.fga : null;
-                        const currFtPer =
-                          totals.fta > 0 ? totals.ftm / totals.fta : null;
+                      let weekImpact = null;
+                      if (totals.activeCount > 0 && priorWeek) {
+                        const isFirstDay = priorWeek.priorDaysCount === 0;
+                        const newFgm = priorWeek.fgm + totals.fgm;
+                        const newFga = priorWeek.fga + totals.fga;
+                        const newFtm = priorWeek.ftm + totals.ftm;
+                        const newFta = priorWeek.fta + totals.fta;
+                        const newFgPer = newFga > 0 ? newFgm / newFga : null;
+                        const newFtPer = newFta > 0 ? newFtm / newFta : null;
+
                         const fgPerDiff =
-                          currFgPer != null && prevTotals.fgPer != null
-                            ? currFgPer - prevTotals.fgPer
-                            : null;
+                          newFgPer == null
+                            ? null
+                            : priorWeek.fgPer == null
+                            ? newFgPer
+                            : newFgPer - priorWeek.fgPer;
                         const ftPerDiff =
-                          currFtPer != null && prevTotals.ftPer != null
-                            ? currFtPer - prevTotals.ftPer
-                            : null;
+                          newFtPer == null
+                            ? null
+                            : priorWeek.ftPer == null
+                            ? newFtPer
+                            : newFtPer - priorWeek.ftPer;
+
+                        const fgScale = isFirstDay ? 0.5 : 0.04;
+                        const ftScale = isFirstDay ? 0.8 : 0.06;
 
                         const catDiffs = [
-                          { key: 'fgPer', val: fgPerDiff, scale: 0.1, inverse: false },
-                          { key: 'ftPer', val: ftPerDiff, scale: 0.15, inverse: false },
-                          { key: 'tpm', val: totals.tpm - prevTotals.tpm, scale: 8, inverse: false },
-                          { key: 'reb', val: totals.reb - prevTotals.reb, scale: 25, inverse: false },
-                          { key: 'ast', val: totals.ast - prevTotals.ast, scale: 15, inverse: false },
-                          { key: 'stl', val: totals.stl - prevTotals.stl, scale: 5, inverse: false },
-                          { key: 'blk', val: totals.blk - prevTotals.blk, scale: 5, inverse: false },
-                          { key: 'to', val: totals.to - prevTotals.to, scale: 8, inverse: true },
-                          { key: 'pts', val: totals.pts - prevTotals.pts, scale: 50, inverse: false },
+                          { key: 'fgPer', val: fgPerDiff, scale: fgScale, inverse: false },
+                          { key: 'ftPer', val: ftPerDiff, scale: ftScale, inverse: false },
+                          { key: 'tpm', val: totals.tpm, scale: 8, inverse: false },
+                          { key: 'reb', val: totals.reb, scale: 25, inverse: false },
+                          { key: 'ast', val: totals.ast, scale: 15, inverse: false },
+                          { key: 'stl', val: totals.stl, scale: 5, inverse: false },
+                          { key: 'blk', val: totals.blk, scale: 5, inverse: false },
+                          { key: 'to', val: totals.to, scale: 12, inverse: true },
+                          { key: 'pts', val: totals.pts, scale: 60, inverse: false },
                         ];
-
-                        let wins = 0;
-                        let losses = 0;
-                        let ties = 0;
-                        catDiffs.forEach((c) => {
-                          if (c.val == null) return;
-                          if (Math.abs(c.val) < 1e-6) {
-                            ties += 1;
-                          } else if (c.inverse ? c.val < 0 : c.val > 0) {
-                            wins += 1;
-                          } else {
-                            losses += 1;
-                          }
-                        });
-
-                        const recordStr =
-                          ties > 0
-                            ? `${wins}-${losses}-${ties}`
-                            : `${wins}-${losses}`;
-                        const labelBg =
-                          wins > losses
-                            ? WIN_BG
-                            : losses > wins
-                            ? LOSS_BG
-                            : TIE_BG;
 
                         const bgMap = {};
                         catDiffs.forEach((c) => {
-                          bgMap[c.key] =
-                            c.val == null
-                              ? NEUT_BG
-                              : getHSLColor(c.val, -c.scale, c.scale, c.inverse);
+                          if (c.val == null) {
+                            bgMap[c.key] = NEUT_BG;
+                          } else if (isFirstDay) {
+                            bgMap[c.key] =
+                              c.val === 0
+                                ? TIE_BG
+                                : c.inverse
+                                ? getHSLColor(c.val, -c.scale, c.scale, true)
+                                : WIN_BG;
+                          } else {
+                            bgMap[c.key] = getHSLColor(
+                              c.val,
+                              -c.scale,
+                              c.scale,
+                              c.inverse
+                            );
+                          }
                         });
 
-                        prevDiff = {
-                          prevDateLabel: formatShortDate(prevTotals.prevDateIso),
-                          recordStr,
-                          labelBg,
-                          min: totals.min - prevTotals.min,
+                        const newFgPctStr =
+                          newFgPer != null
+                            ? newFgPer.toFixed(3).replace(/^0/, '')
+                            : '—';
+                        const newFtPctStr =
+                          newFtPer != null
+                            ? newFtPer.toFixed(3).replace(/^0/, '')
+                            : '—';
+
+                        weekImpact = {
+                          label: priorWeek.weekNum
+                            ? `Wk ${priorWeek.weekNum} +/-`
+                            : 'Week +/-',
+                          subLabel: isFirstDay
+                            ? 'Day 1 of week'
+                            : `Wk FG ${newFgPctStr} · FT ${newFtPctStr}`,
+                          labelBg:
+                            isFirstDay ||
+                            ((fgPerDiff ?? 0) >= 0 && (ftPerDiff ?? 0) >= 0)
+                              ? WIN_BG
+                              : (fgPerDiff ?? 0) < 0 && (ftPerDiff ?? 0) < 0
+                              ? LOSS_BG
+                              : TIE_BG,
+                          min: totals.min,
                           fgPer: fgPerDiff,
                           ftPer: ftPerDiff,
-                          tpm: totals.tpm - prevTotals.tpm,
-                          reb: totals.reb - prevTotals.reb,
-                          ast: totals.ast - prevTotals.ast,
-                          stl: totals.stl - prevTotals.stl,
-                          blk: totals.blk - prevTotals.blk,
-                          to: totals.to - prevTotals.to,
-                          pts: totals.pts - prevTotals.pts,
+                          tpm: totals.tpm,
+                          reb: totals.reb,
+                          ast: totals.ast,
+                          stl: totals.stl,
+                          blk: totals.blk,
+                          to: totals.to,
+                          pts: totals.pts,
                           bgMap,
                         };
                       }
@@ -1002,7 +1055,7 @@ function LiveFeedContainer({ data, commonData }) {
                           </thead>
                           <tbody>
                             {totals.activeCount > 0 ? (
-                              <TotalRow $hasDiff={Boolean(prevDiff)}>
+                              <TotalRow $hasDiff={Boolean(weekImpact)}>
                                 <td className='l'>
                                   Today Total
                                   <TotalPct className='num'>
@@ -1021,47 +1074,47 @@ function LiveFeedContainer({ data, commonData }) {
                                 {renderStatTd(totals.pts, totalDeltas.pts, undefined, true)}
                               </TotalRow>
                             ) : null}
-                            {prevDiff ? (
+                            {weekImpact ? (
                               <PrevDiffRow>
                                 <td
                                   className='l'
-                                  style={{ background: prevDiff.labelBg }}
-                                  title={`Today vs previous slate (${prevDiff.prevDateLabel})`}
+                                  style={{ background: weekImpact.labelBg }}
+                                  title='Today’s impact relative to prior cumulative weekly stats'
                                 >
-                                  Diff vs {prevDiff.prevDateLabel}
-                                  <PrevRecord className='num'>
-                                    {prevDiff.recordStr}
-                                  </PrevRecord>
+                                  {weekImpact.label}
+                                  <TotalPct className='num'>
+                                    {weekImpact.subLabel}
+                                  </TotalPct>
                                 </td>
                                 <td style={{ background: NEUT_BG }}>
-                                  {fmtSignedInt(prevDiff.min)}
+                                  {fmtSignedInt(weekImpact.min)}
                                 </td>
-                                <td style={{ background: prevDiff.bgMap.fgPer }}>
-                                  {fmtSignedPct(prevDiff.fgPer)}
+                                <td style={{ background: weekImpact.bgMap.fgPer }}>
+                                  {fmtSignedPct(weekImpact.fgPer)}
                                 </td>
-                                <td style={{ background: prevDiff.bgMap.ftPer }}>
-                                  {fmtSignedPct(prevDiff.ftPer)}
+                                <td style={{ background: weekImpact.bgMap.ftPer }}>
+                                  {fmtSignedPct(weekImpact.ftPer)}
                                 </td>
-                                <td style={{ background: prevDiff.bgMap.tpm }}>
-                                  {fmtSignedInt(prevDiff.tpm)}
+                                <td style={{ background: weekImpact.bgMap.tpm }}>
+                                  {fmtSignedInt(weekImpact.tpm)}
                                 </td>
-                                <td style={{ background: prevDiff.bgMap.reb }}>
-                                  {fmtSignedInt(prevDiff.reb)}
+                                <td style={{ background: weekImpact.bgMap.reb }}>
+                                  {fmtSignedInt(weekImpact.reb)}
                                 </td>
-                                <td style={{ background: prevDiff.bgMap.ast }}>
-                                  {fmtSignedInt(prevDiff.ast)}
+                                <td style={{ background: weekImpact.bgMap.ast }}>
+                                  {fmtSignedInt(weekImpact.ast)}
                                 </td>
-                                <td style={{ background: prevDiff.bgMap.stl }}>
-                                  {fmtSignedInt(prevDiff.stl)}
+                                <td style={{ background: weekImpact.bgMap.stl }}>
+                                  {fmtSignedInt(weekImpact.stl)}
                                 </td>
-                                <td style={{ background: prevDiff.bgMap.blk }}>
-                                  {fmtSignedInt(prevDiff.blk)}
+                                <td style={{ background: weekImpact.bgMap.blk }}>
+                                  {fmtSignedInt(weekImpact.blk)}
                                 </td>
-                                <td style={{ background: prevDiff.bgMap.to }}>
-                                  {fmtSignedInt(prevDiff.to)}
+                                <td style={{ background: weekImpact.bgMap.to }}>
+                                  {fmtSignedInt(weekImpact.to)}
                                 </td>
-                                <td style={{ background: prevDiff.bgMap.pts }}>
-                                  {fmtSignedInt(prevDiff.pts)}
+                                <td style={{ background: weekImpact.bgMap.pts }}>
+                                  {fmtSignedInt(weekImpact.pts)}
                                 </td>
                               </PrevDiffRow>
                             ) : null}
@@ -1515,13 +1568,6 @@ const PrevDiffRow = styled.tr`
     font-weight: 500;
     color: #0f172a;
   }
-`;
-
-const PrevRecord = styled.span`
-  margin-left: 6px;
-  font-weight: 700;
-  font-size: 11px;
-  color: #0f172a;
 `;
 
 const FilterBanner = styled.div`
