@@ -529,7 +529,7 @@ function FunStatsContainer({ data }) {
                   <tr>
                     <th className='l'>Picked Up Player</th>
                     <th className='l'>Source</th>
-                    <th className='l'>Dropped For</th>
+                    <th className='l'>Dropped</th>
                     <th>GP</th>
                     {PICKUP_STAT_COLS.map((col) => (
                       <th key={col.key}>{col.label}</th>
