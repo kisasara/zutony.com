@@ -1076,6 +1076,42 @@ def build_luckiest_pickups(
                 games_by_norm.get(anorm, []), add_date, add_end_date, z_base
             )
             avg = _per_game_stats(totals)
+
+            # Pre-pickup baseline: all games strictly before add_date
+            prev_day = (date.fromisoformat(add_date) - timedelta(days=1)).isoformat()
+            pre_totals = _sum_player_boxscores(
+                games_by_norm.get(anorm, []), "0000-00-00", prev_day, z_base
+            )
+            pre_avg = _per_game_stats(pre_totals)
+
+            has_pre = pre_totals["gp"] > 0 and totals["gp"] > 0
+            if has_pre:
+                vs_pre_avg = _diff_stats(avg, pre_avg)
+                post_gp = totals["gp"]
+                # Extra total production vs pre-pickup per-game pace over post_gp games
+                vs_pre_totals = {
+                    "gp": post_gp,
+                    "mins": round((avg["mins"] - pre_avg["mins"]) * post_gp, 1),
+                    "fgMade": round((avg["fgMade"] - pre_avg["fgMade"]) * post_gp, 2),
+                    "fgAtt": round((avg["fgAtt"] - pre_avg["fgAtt"]) * post_gp, 2),
+                    "fgPer": round(avg["fgPer"] - pre_avg["fgPer"], 4),
+                    "ftMade": round((avg["ftMade"] - pre_avg["ftMade"]) * post_gp, 2),
+                    "ftAtt": round((avg["ftAtt"] - pre_avg["ftAtt"]) * post_gp, 2),
+                    "ftPer": round(avg["ftPer"] - pre_avg["ftPer"], 4),
+                    "threes": round((avg["threes"] - pre_avg["threes"]) * post_gp, 1),
+                    "pts": round((avg["pts"] - pre_avg["pts"]) * post_gp, 1),
+                    "rebs": round((avg["rebs"] - pre_avg["rebs"]) * post_gp, 1),
+                    "asts": round((avg["asts"] - pre_avg["asts"]) * post_gp, 1),
+                    "stls": round((avg["stls"] - pre_avg["stls"]) * post_gp, 1),
+                    "blks": round((avg["blks"] - pre_avg["blks"]) * post_gp, 1),
+                    "tos": round((avg["tos"] - pre_avg["tos"]) * post_gp, 1),
+                    "gs": round((avg["gs"] - pre_avg["gs"]) * post_gp, 1),
+                    "z": round((avg["z"] - pre_avg["z"]) * post_gp, 2),
+                }
+            else:
+                vs_pre_avg = None
+                vs_pre_totals = None
+
             scooped_team = (
                 team_by_id.get(scooped_from_team_id, {})
                 if scooped_from_team_id is not None
@@ -1095,6 +1131,10 @@ def build_luckiest_pickups(
                 "scoopedDropDate": scooped_drop_date,
                 "totals": totals,
                 "avg": avg,
+                "preGp": pre_totals["gp"],
+                "preAvg": pre_avg if has_pre else None,
+                "vsPreAvg": vs_pre_avg,
+                "vsPreTotals": vs_pre_totals,
             }
             moves_by_team.setdefault(add_team_id, []).append(move_entry)
 
@@ -1123,6 +1163,51 @@ def build_luckiest_pickups(
         agg_totals["z"] = round(sum(m["totals"]["z"] for m in m_moves), 2)
         agg_avg = _per_game_stats(agg_totals)
 
+        # Roll up vs-pre-pickup stats across moves that have pre-pickup history
+        pre_moves = [m for m in m_moves if m.get("vsPreTotals") is not None]
+        pre_post_gp = sum(m["totals"]["gp"] for m in pre_moves)
+        if pre_post_gp > 0:
+            sum_keys = ("mins", "threes", "pts", "rebs", "asts", "stls", "blks", "tos", "gs", "z")
+            agg_vs_pre_totals: dict[str, Any] = {
+                "gp": pre_post_gp,
+                **{
+                    k: round(sum(m["vsPreTotals"][k] for m in pre_moves), 2 if k == "z" else 1)
+                    for k in sum_keys
+                },
+            }
+            # GP-weighted average FG% and FT% change vs pre-pickup
+            agg_vs_pre_totals["fgPer"] = round(
+                sum(m["vsPreAvg"]["fgPer"] * m["totals"]["gp"] for m in pre_moves) / pre_post_gp,
+                4,
+            )
+            agg_vs_pre_totals["ftPer"] = round(
+                sum(m["vsPreAvg"]["ftPer"] * m["totals"]["gp"] for m in pre_moves) / pre_post_gp,
+                4,
+            )
+            agg_vs_pre_avg: dict[str, Any] = {
+                "gp": pre_post_gp,
+                "fgPer": agg_vs_pre_totals["fgPer"],
+                "ftPer": agg_vs_pre_totals["ftPer"],
+                **{
+                    k: round(agg_vs_pre_totals[k] / pre_post_gp, 2 if k in ("z", "stls", "blks", "threes", "tos") else 1)
+                    for k in sum_keys
+                },
+            }
+            # GP-weighted post-avg & pre-avg for subtext display
+            agg_pre_avg_ref = {
+                k: round(sum(m["preAvg"][k] * m["totals"]["gp"] for m in pre_moves) / pre_post_gp, 4 if k in ("fgPer", "ftPer") else 2)
+                for k in ("fgPer", "ftPer", "threes", "pts", "rebs", "asts", "stls", "blks", "tos", "z")
+            }
+            agg_post_avg_ref = {
+                k: round(sum(m["avg"][k] * m["totals"]["gp"] for m in pre_moves) / pre_post_gp, 4 if k in ("fgPer", "ftPer") else 2)
+                for k in ("fgPer", "ftPer", "threes", "pts", "rebs", "asts", "stls", "blks", "tos", "z")
+            }
+        else:
+            agg_vs_pre_totals = None
+            agg_vs_pre_avg = None
+            agg_pre_avg_ref = None
+            agg_post_avg_ref = None
+
         managers_out.append(
             {
                 "teamId": tid,
@@ -1131,6 +1216,10 @@ def build_luckiest_pickups(
                 "pickupsCount": len(m_moves),
                 "totals": agg_totals,
                 "avg": agg_avg,
+                "vsPreTotals": agg_vs_pre_totals,
+                "vsPreAvg": agg_vs_pre_avg,
+                "preAvgRef": agg_pre_avg_ref,
+                "postAvgRef": agg_post_avg_ref,
                 "moves": m_moves,
             }
         )

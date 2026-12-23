@@ -69,6 +69,7 @@ function FunStatsContainer({ data }) {
 
   const [activeStat, setActiveStat] = useState('unluckiestDrops'); // 'unluckiestDrops' | 'luckiestPickups'
   const [mode, setMode] = useState('totals'); // 'totals' | 'avg'
+  const [pickupBasis, setPickupBasis] = useState('raw'); // 'raw' | 'vsPre'
   const [sortKey, setSortKey] = useState('z');
   const [sortDesc, setSortDesc] = useState(true);
   const [selectedDropTeamId, setSelectedDropTeamId] = useState(
@@ -88,7 +89,14 @@ function FunStatsContainer({ data }) {
   const diffField = mode === 'totals' ? 'diffTotals' : 'diffAvg';
   const dropField = mode === 'totals' ? 'droppedTotals' : 'droppedAvg';
   const addField = mode === 'totals' ? 'addedTotals' : 'addedAvg';
-  const pickupField = mode === 'totals' ? 'totals' : 'avg';
+  const isVsPre = isPickups && pickupBasis === 'vsPre';
+  const pickupField = isVsPre
+    ? mode === 'totals'
+      ? 'vsPreTotals'
+      : 'vsPreAvg'
+    : mode === 'totals'
+    ? 'totals'
+    : 'avg';
 
   const activeCols = isPickups ? PICKUP_STAT_COLS : STAT_COLS;
 
@@ -121,7 +129,7 @@ function FunStatsContainer({ data }) {
     const map = {};
     const statBucket = isPickups ? pickupField : diffField;
     activeCols.forEach((col) => {
-      if (isPickups) {
+      if (isPickups && !isVsPre) {
         const vals = rawManagers
           .filter((m) => (m.pickupsCount || 0) > 0)
           .map((m) => m[statBucket]?.[col.key] ?? 0);
@@ -137,7 +145,7 @@ function FunStatsContainer({ data }) {
       }
     });
     return map;
-  }, [rawManagers, diffField, pickupField, isPickups, activeCols]);
+  }, [rawManagers, diffField, pickupField, isPickups, isVsPre, activeCols]);
 
   const selectedManager = useMemo(() => {
     if (!selectedTeamId) return null;
@@ -149,7 +157,7 @@ function FunStatsContainer({ data }) {
     const moves = selectedManager?.moves || [];
     const statBucket = isPickups ? pickupField : diffField;
     activeCols.forEach((col) => {
-      if (isPickups) {
+      if (isPickups && !isVsPre) {
         const vals = moves.map((mv) => mv[statBucket]?.[col.key] ?? 0);
         const lo = vals.length ? Math.min(...vals) : 0;
         const hi = vals.length ? Math.max(...vals) : 1;
@@ -163,7 +171,7 @@ function FunStatsContainer({ data }) {
       }
     });
     return map;
-  }, [selectedManager, diffField, pickupField, isPickups, activeCols]);
+  }, [selectedManager, diffField, pickupField, isPickups, isVsPre, activeCols]);
 
   const handleSort = (key) => {
     if (sortKey === key) {
@@ -183,8 +191,9 @@ function FunStatsContainer({ data }) {
   const dropInfoText =
     'Ranks managers by the 9-cat Z-score differential (Net Z) between players they dropped (who were later picked up by another manager) and the replacement players they added in those moves (Dropped − Added). All 9 categories (volume-weighted FG%/FT%, 3PM, PTS, REB, AST, STL, BLK, −TO) are weighted equally. Higher positive Net Z (red) = unluckier drops. Click any manager row to inspect their individual player-by-player differentials.';
 
-  const pickupInfoText =
-    'Ranks managers by the total 9-cat Z-score (Pickup Z) produced by all waiver/free-agent players they added while rostered by them. Includes both undrafted free-agent gems and players scooped from other managers’ drops. Higher positive Pickup Z (green) = best waiver pickups. Click any manager row to inspect every pickup.';
+  const pickupInfoText = isVsPre
+    ? 'Measures breakout/buy-low timing: compares each picked-up player’s per-game stats while on your roster against their pre-pickup per-game stats before you added them. Totals mode multiplies the per-game surge by games played on your roster (extra value generated above their pre-pickup pace). Higher positive +Z (green) = picked up right before a breakout.'
+    : 'Ranks managers by the total 9-cat Z-score (Pickup Z) produced by all waiver/free-agent players they added while rostered by them. Includes both undrafted free-agent gems and players scooped from other managers’ drops. Higher positive Pickup Z (green) = best waiver pickups. Click any manager row to inspect every pickup.';
 
   const activeDataset = isPickups ? luckiest : unluckiest;
 
@@ -235,6 +244,24 @@ function FunStatsContainer({ data }) {
         </HeaderLeft>
 
         <Controls>
+          {isPickups ? (
+            <ModeSwitch role='group' aria-label='Raw stats or vs pre-pickup'>
+              <ModeBtn
+                type='button'
+                $active={pickupBasis === 'raw'}
+                onClick={() => setPickupBasis('raw')}
+              >
+                Raw Stats
+              </ModeBtn>
+              <ModeBtn
+                type='button'
+                $active={pickupBasis === 'vsPre'}
+                onClick={() => setPickupBasis('vsPre')}
+              >
+                vs Pre-Pickup
+              </ModeBtn>
+            </ModeSwitch>
+          ) : null}
           <ModeSwitch role='group' aria-label='Totals or per-game average'>
             <ModeBtn
               type='button'
@@ -259,9 +286,13 @@ function FunStatsContainer({ data }) {
         <div className='zs-card-head'>
           <span className='zs-card-title'>
             {isPickups
-              ? `Manager Rankings — Waiver & Free Agent Production (${
-                  mode === 'totals' ? 'Totals' : 'Per-Game Avg'
-                })`
+              ? isVsPre
+                ? `Manager Rankings — Post-Pickup Surge vs. Pre-Pickup Pace (${
+                    mode === 'totals' ? 'Extra Totals' : 'Per-Game Diff'
+                  })`
+                : `Manager Rankings — Waiver & Free Agent Production (${
+                    mode === 'totals' ? 'Totals' : 'Per-Game Avg'
+                  })`
               : `Manager Rankings — Dropped vs. Replacement Differential (${
                   mode === 'totals' ? 'Totals' : 'Per-Game Avg'
                 })`}
@@ -331,14 +362,18 @@ function FunStatsContainer({ data }) {
                       {PICKUP_STAT_COLS.map((col) => {
                         const v = st[col.key];
                         const [lo, hi] = managerRanges[col.key] || [0, 1];
-                        const bg =
-                          mgr.pickupsCount === 0
-                            ? NEUT_BG
-                            : getHSLColor(v, lo, hi, col.inverse);
+                        const hasData = isVsPre
+                          ? Boolean(mgr[pickupField])
+                          : mgr.pickupsCount > 0;
+                        const bg = !hasData
+                          ? NEUT_BG
+                          : getHSLColor(v, lo, hi, col.inverse);
                         const d =
                           mode === 'avg' && col.avgDigits != null
                             ? col.avgDigits
                             : col.digits;
+                        const subDigits =
+                          col.avgDigits != null ? col.avgDigits : col.digits;
                         return (
                           <td
                             key={col.key}
@@ -347,9 +382,34 @@ function FunStatsContainer({ data }) {
                               fontWeight: col.bold ? 700 : undefined,
                             }}
                           >
-                            {col.key === 'z'
-                              ? fmtSigned(v, d, false)
-                              : fmtPlain(v, d, col.isPct)}
+                            {isVsPre ? (
+                              hasData ? (
+                                <CellStack>
+                                  <span>{fmtSigned(v, d, col.isPct)}</span>
+                                  {mgr.postAvgRef && mgr.preAvgRef ? (
+                                    <SubCompare className='num'>
+                                      {fmtPlain(
+                                        mgr.postAvgRef[col.key],
+                                        subDigits,
+                                        col.isPct
+                                      )}{' '}
+                                      vs{' '}
+                                      {fmtPlain(
+                                        mgr.preAvgRef[col.key],
+                                        subDigits,
+                                        col.isPct
+                                      )}
+                                    </SubCompare>
+                                  ) : null}
+                                </CellStack>
+                              ) : (
+                                '—'
+                              )
+                            ) : col.key === 'z' ? (
+                              fmtSigned(v, d, false)
+                            ) : (
+                              fmtPlain(v, d, col.isPct)
+                            )}
                           </td>
                         );
                       })}
@@ -441,7 +501,9 @@ function FunStatsContainer({ data }) {
               </span>
               <PeriodLegend>
                 {isPickups
-                  ? 'Stats calculated over each picked-up player’s ownership period (Add → Drop/Now)'
+                  ? isVsPre
+                    ? 'Compares each player’s per-game stats while on your roster vs. their season pace before you added them (subtext: After/G vs Before/G)'
+                    : 'Stats calculated over each picked-up player’s ownership period (Add → Drop/Now)'
                   : 'Stats calculated over each manager’s ownership period (Pickup → Drop/Now)'}
               </PeriodLegend>
             </DetailHeadLeft>
@@ -476,12 +538,14 @@ function FunStatsContainer({ data }) {
                 </thead>
                 <tbody>
                   {[...selectedManager.moves]
-                    .sort(
-                      (a, b) =>
-                        (b[pickupField]?.z ?? 0) - (a[pickupField]?.z ?? 0)
-                    )
+                    .sort((a, b) => {
+                      const av = a[pickupField]?.z ?? -Infinity;
+                      const bv = b[pickupField]?.z ?? -Infinity;
+                      return bv - av;
+                    })
                     .map((mv, i) => {
-                      const st = mv[pickupField] || {};
+                      const st = mv[pickupField];
+                      const hasPreData = !isVsPre || Boolean(st);
                       return (
                         <tr key={`${mv.addDate}-${mv.playerId}-${i}`}>
                           <td className='l'>
@@ -495,6 +559,9 @@ function FunStatsContainer({ data }) {
                                   mv.stillOwned,
                                   activeDataset.asOfDate
                                 )}
+                                {isVsPre
+                                  ? ` · ${mv.preGp ?? 0} pre GP`
+                                  : ''}
                               </MgrSub>
                             </MgrCell>
                           </td>
@@ -519,29 +586,71 @@ function FunStatsContainer({ data }) {
                               <MgrName>{mv.droppedForName || 'Open slot'}</MgrName>
                             </MgrCell>
                           </td>
-                          <td style={{ background: NEUT_BG }}>{st.gp ?? 0}</td>
-                          {PICKUP_STAT_COLS.map((col) => {
-                            const v = st[col.key];
-                            const [lo, hi] = moveRanges[col.key] || [0, 1];
-                            const bg = getHSLColor(v, lo, hi, col.inverse);
-                            const d =
-                              mode === 'avg' && col.avgDigits != null
-                                ? col.avgDigits
-                                : col.digits;
-                            return (
-                              <td
-                                key={col.key}
-                                style={{
-                                  background: bg,
-                                  fontWeight: col.bold ? 700 : undefined,
-                                }}
-                              >
-                                {col.key === 'z'
-                                  ? fmtSigned(v, d, false)
-                                  : fmtPlain(v, d, col.isPct)}
-                              </td>
-                            );
-                          })}
+                          <td style={{ background: NEUT_BG }}>
+                            {mv.totals?.gp ?? 0}
+                          </td>
+                          {hasPreData ? (
+                            PICKUP_STAT_COLS.map((col) => {
+                              const v = st?.[col.key];
+                              const [lo, hi] = moveRanges[col.key] || [0, 1];
+                              const bg = getHSLColor(v, lo, hi, col.inverse);
+                              const d =
+                                mode === 'avg' && col.avgDigits != null
+                                  ? col.avgDigits
+                                  : col.digits;
+                              const subDigits =
+                                col.avgDigits != null
+                                  ? col.avgDigits
+                                  : col.digits;
+                              return (
+                                <td
+                                  key={col.key}
+                                  style={{
+                                    background: bg,
+                                    fontWeight: col.bold ? 700 : undefined,
+                                  }}
+                                >
+                                  {isVsPre ? (
+                                    <CellStack>
+                                      <span>{fmtSigned(v, d, col.isPct)}</span>
+                                      {mv.avg && mv.preAvg ? (
+                                        <SubCompare className='num'>
+                                          {fmtPlain(
+                                            mv.avg[col.key],
+                                            subDigits,
+                                            col.isPct
+                                          )}{' '}
+                                          vs{' '}
+                                          {fmtPlain(
+                                            mv.preAvg[col.key],
+                                            subDigits,
+                                            col.isPct
+                                          )}
+                                        </SubCompare>
+                                      ) : null}
+                                    </CellStack>
+                                  ) : col.key === 'z' ? (
+                                    fmtSigned(v, d, false)
+                                  ) : (
+                                    fmtPlain(v, d, col.isPct)
+                                  )}
+                                </td>
+                              );
+                            })
+                          ) : (
+                            <td
+                              colSpan={PICKUP_STAT_COLS.length}
+                              style={{
+                                background: NEUT_BG,
+                                color: '#64748b',
+                                fontSize: '11px',
+                              }}
+                            >
+                              {mv.preGp === 0
+                                ? 'No games played before pickup'
+                                : 'No games played after pickup'}
+                            </td>
+                          )}
                         </tr>
                       );
                     })}
