@@ -184,7 +184,7 @@ function FunStatsContainer({ data }) {
     'Ranks managers by the 9-cat Z-score differential (Net Z) between players they dropped (who were later picked up by another manager) and the replacement players they added in those moves (Dropped − Added). All 9 categories (volume-weighted FG%/FT%, 3PM, PTS, REB, AST, STL, BLK, −TO) are weighted equally. Higher positive Net Z (red) = unluckier drops. Click any manager row to inspect their individual player-by-player differentials.';
 
   const pickupInfoText =
-    'Ranks managers by the total 9-cat Z-score (Pickup Z) produced by all waiver/free-agent players they added while rostered by them. Includes both undrafted free-agent gems and players scooped from other managers’ drops. Higher positive Pickup Z (green) = luckiest / best waiver pickups. Click any manager row to inspect every pickup.';
+    'Ranks managers by the total 9-cat Z-score (Pickup Z) produced by all waiver/free-agent players they added while rostered by them. Includes both undrafted free-agent gems and players scooped from other managers’ drops. Higher positive Pickup Z (green) = best waiver pickups. Click any manager row to inspect every pickup.';
 
   const activeDataset = isPickups ? luckiest : unluckiest;
 
@@ -213,7 +213,7 @@ function FunStatsContainer({ data }) {
           $active={isPickups}
           onClick={() => handleSelectStatTab('luckiestPickups')}
         >
-          Luckiest Pickups
+          Best Pickups
         </StatPill>
       </StatPillBar>
 
@@ -221,7 +221,7 @@ function FunStatsContainer({ data }) {
       <HeaderPanel className='zs-panel'>
         <HeaderLeft>
           <TooltipHeader
-            title={isPickups ? 'Luckiest Pickups' : 'Unluckiest Drops'}
+            title={isPickups ? 'Best Pickups' : 'Unluckiest Drops'}
             info={isPickups ? pickupInfoText : dropInfoText}
             inline
           />
