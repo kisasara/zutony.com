@@ -832,6 +832,27 @@ def _diff_stats(dropped: dict[str, Any], added: dict[str, Any]) -> dict[str, Any
     }
 
 
+def _compute_waiver_z_baseline(
+    games_by_norm: dict[str, list[tuple[str, dict[str, Any]]]],
+    z_base: dict[str, float],
+    target_rank: int = 165,
+) -> float:
+    """Estimate 12-team waiver-wire replacement per-game Z (around rank ~155-175)."""
+    player_avgs: list[float] = []
+    for games in games_by_norm.values():
+        if len(games) < 5:
+            continue
+        tot_z = sum(_row_z_score(row, z_base) for _, row in games)
+        player_avgs.append(tot_z / len(games))
+    if not player_avgs:
+        return -1.5
+    player_avgs.sort(reverse=True)
+    lo = min(max(0, target_rank - 15), len(player_avgs) - 1)
+    hi = min(target_rank + 15, len(player_avgs))
+    window = player_avgs[lo:hi] or [player_avgs[-1]]
+    return round(sum(window) / len(window), 2)
+
+
 def build_unluckiest_drops(
     transactions: list[dict[str, Any]],
     daily_boxscores: dict[str, list[dict[str, Any]]],
@@ -839,7 +860,7 @@ def build_unluckiest_drops(
     draft_rows: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     if not daily_boxscores:
-        return {"managers": [], "totalMoves": 0}
+        return {"managers": [], "moves": [], "totalMoves": 0, "waiverZ": -1.5}
 
     latest_date = max(daily_boxscores.keys())
     z_base = _compute_z_baseline(daily_boxscores)
@@ -857,162 +878,167 @@ def build_unluckiest_drops(
             if norm:
                 games_by_norm.setdefault(norm, []).append((dt, row))
 
-    moves_by_team: dict[int, list[dict[str, Any]]] = {t["teamId"]: [] for t in teams}
+    waiver_z = _compute_waiver_z_baseline(games_by_norm, z_base)
 
+    # Deduplicate: keep only the LATEST drop transaction per (teamId, droppedPlayerId)
+    latest_drop_idx: dict[tuple[int, str], tuple[int, dict[str, str]]] = {}
     for idx, tx in enumerate(transactions):
-        if not tx.get("dropped"):
-            continue
-        drop_team_id = tx["teamId"]
+        for dropped_p in tx.get("dropped") or []:
+            key = (tx["teamId"], str(dropped_p["playerId"]))
+            latest_drop_idx[key] = (idx, dropped_p)
+
+    all_moves: list[dict[str, Any]] = []
+
+    for (drop_team_id, dpid), (idx, dropped_p) in latest_drop_idx.items():
+        tx = transactions[idx]
         drop_date = tx["date"]
-        added_list = tx.get("added") or []
+        dname = dropped_p["playerName"]
+        dnorm = normalize_name(dname)
+        drop_team = team_by_id.get(drop_team_id, {})
 
-        for d_idx, dropped_p in enumerate(tx["dropped"]):
-            dpid = dropped_p["playerId"]
-            dname = dropped_p["playerName"]
-            dnorm = normalize_name(dname)
-            added_p = added_list[d_idx] if d_idx < len(added_list) else None
+        # Find when dropping manager originally acquired this player (prior add or Draft)
+        owned_start_date: str | None = None
+        for prev_idx in range(idx - 1, -1, -1):
+            prev_tx = transactions[prev_idx]
+            if prev_tx["teamId"] == drop_team_id and any(
+                str(p["playerId"]) == dpid for p in prev_tx.get("added") or []
+            ):
+                owned_start_date = prev_tx["date"]
+                break
+        if not owned_start_date and drafted_by_team.get((drop_team_id, dpid)):
+            owned_start_date = "Draft"
 
-            # Find when dropping manager originally acquired this player (prior add or Draft)
-            owned_start_date = None
-            for prev_idx in range(idx - 1, -1, -1):
-                prev_tx = transactions[prev_idx]
-                if prev_tx["teamId"] == drop_team_id and any(
-                    p["playerId"] == dpid for p in prev_tx.get("added") or []
-                ):
-                    owned_start_date = prev_tx["date"]
-                    break
-            if not owned_start_date and drafted_by_team.get((drop_team_id, str(dpid))):
-                owned_start_date = "Draft"
-
-            # Find next manager who picked up this dropped player
-            pickup_tx = None
-            pickup_idx = -1
-            for j in range(idx + 1, len(transactions)):
-                cand = transactions[j]
-                if cand["teamId"] == drop_team_id:
-                    # If dropping manager re-added them first, stop looking
-                    if any(p["playerId"] == dpid for p in cand.get("added") or []):
-                        break
-                    continue
-                if any(p["playerId"] == dpid for p in cand.get("added") or []):
-                    pickup_tx = cand
-                    pickup_idx = j
-                    break
-
-            if not pickup_tx:
-                continue
-
-            pickup_team_id = pickup_tx["teamId"]
-            pickup_date = pickup_tx["date"]
-
-            # Find when the new owner dropped them (or latest_date if still owned)
-            pickup_end_date = latest_date
-            for k in range(pickup_idx + 1, len(transactions)):
-                cand = transactions[k]
-                if cand["teamId"] == pickup_team_id and any(
-                    p["playerId"] == dpid for p in cand.get("dropped") or []
-                ):
-                    pickup_end_date = cand["date"]
-                    break
-
-            # Find how long dropping manager kept the replacement player
-            added_end_date = latest_date
-            if added_p:
-                apid = added_p["playerId"]
-                for k in range(idx + 1, len(transactions)):
-                    cand = transactions[k]
-                    if cand["teamId"] == drop_team_id and any(
-                        p["playerId"] == apid for p in cand.get("dropped") or []
-                    ):
-                        added_end_date = cand["date"]
-                        break
-
-            dropped_totals = _sum_player_boxscores(
-                games_by_norm.get(dnorm, []), pickup_date, pickup_end_date, z_base
-            )
-            if added_p:
-                anorm = normalize_name(added_p["playerName"])
-                added_totals = _sum_player_boxscores(
-                    games_by_norm.get(anorm, []), drop_date, added_end_date, z_base
+        if owned_start_date == "Draft":
+            days_owned = 999
+        elif owned_start_date:
+            try:
+                days_owned = max(
+                    0,
+                    (date.fromisoformat(drop_date) - date.fromisoformat(owned_start_date)).days,
                 )
-            else:
-                added_totals = _sum_player_boxscores([], drop_date, drop_date, z_base)
+            except Exception:
+                days_owned = 0
+        else:
+            # Never seen added in transactions and not in draft list -> likely drafted/pre-season
+            owned_start_date = "Draft"
+            days_owned = 999
 
-            dropped_avg = _per_game_stats(dropped_totals)
-            added_avg = _per_game_stats(added_totals)
+        # Find who picked them up next (informational)
+        pickup_team_id = None
+        pickup_date = None
+        for j in range(idx + 1, len(transactions)):
+            cand = transactions[j]
+            if cand["teamId"] != drop_team_id and any(
+                str(p["playerId"]) == dpid for p in cand.get("added") or []
+            ):
+                pickup_team_id = cand["teamId"]
+                pickup_date = cand["date"]
+                break
 
-            pickup_team = team_by_id.get(pickup_team_id, {})
-            move_entry = {
+        # Overall post-drop rest-of-season stats (drop_date + 1 -> latest_date)
+        post_start = (date.fromisoformat(drop_date) + timedelta(days=1)).isoformat()
+        post_totals = _sum_player_boxscores(
+            games_by_norm.get(dnorm, []), post_start, latest_date, z_base
+        )
+        post_avg = _per_game_stats(post_totals)
+
+        # Pre-drop stats (while owned, or season-to-date up to drop_date)
+        pre_start = (
+            owned_start_date
+            if owned_start_date and owned_start_date != "Draft"
+            else "0000-00-00"
+        )
+        pre_totals = _sum_player_boxscores(
+            games_by_norm.get(dnorm, []), pre_start, drop_date, z_base
+        )
+        # If player had 0 games during a short ownership window, fall back to season-to-date pre-drop
+        if pre_totals["gp"] == 0 and pre_start != "0000-00-00":
+            pre_totals = _sum_player_boxscores(
+                games_by_norm.get(dnorm, []), "0000-00-00", drop_date, z_base
+            )
+        pre_avg = _per_game_stats(pre_totals)
+
+        has_breakout = pre_totals["gp"] >= 1 and post_totals["gp"] >= 1
+        if has_breakout:
+            breakout_avg = _diff_stats(post_avg, pre_avg)
+            pgp = post_totals["gp"]
+            breakout_totals = {
+                "gp": pgp,
+                "mins": round((post_avg["mins"] - pre_avg["mins"]) * pgp, 1),
+                "fgPer": round(post_avg["fgPer"] - pre_avg["fgPer"], 4),
+                "ftPer": round(post_avg["ftPer"] - pre_avg["ftPer"], 4),
+                "threes": round((post_avg["threes"] - pre_avg["threes"]) * pgp, 1),
+                "pts": round((post_avg["pts"] - pre_avg["pts"]) * pgp, 1),
+                "rebs": round((post_avg["rebs"] - pre_avg["rebs"]) * pgp, 1),
+                "asts": round((post_avg["asts"] - pre_avg["asts"]) * pgp, 1),
+                "stls": round((post_avg["stls"] - pre_avg["stls"]) * pgp, 1),
+                "blks": round((post_avg["blks"] - pre_avg["blks"]) * pgp, 1),
+                "tos": round((post_avg["tos"] - pre_avg["tos"]) * pgp, 1),
+                "z": round((post_avg["z"] - pre_avg["z"]) * pgp, 2),
+            }
+        else:
+            breakout_avg = None
+            breakout_totals = None
+
+        # Value above 12-team waiver replacement (VORP Z)
+        vorp_per_game = (
+            round(post_avg["z"] - waiver_z, 2) if post_totals["gp"] > 0 else 0.0
+        )
+        vorp_total = (
+            round(max(0.0, post_avg["z"] - waiver_z) * post_totals["gp"], 1)
+            if post_totals["gp"] > 0
+            else 0.0
+        )
+
+        is_real_drop = (
+            (owned_start_date == "Draft" or days_owned >= 7)
+            and post_totals["gp"] >= 5
+        )
+
+        pickup_team = (
+            team_by_id.get(pickup_team_id, {}) if pickup_team_id is not None else {}
+        )
+
+        all_moves.append(
+            {
+                "teamId": drop_team_id,
+                "teamName": drop_team.get("fullTeamName", f"Team {drop_team_id}"),
+                "managerName": drop_team.get("firstName", ""),
                 "dropDate": drop_date,
                 "ownedStartDate": owned_start_date,
+                "daysOwned": days_owned,
+                "isRealDrop": is_real_drop,
                 "droppedPlayerId": dpid,
                 "droppedPlayerName": dname,
                 "pickedUpByTeamId": pickup_team_id,
-                "pickedUpByName": pickup_team.get("firstName")
-                or pickup_team.get("fullTeamName")
-                or f"Team {pickup_team_id}",
                 "pickedUpByTeamName": pickup_team.get("fullTeamName", ""),
+                "pickedUpByName": pickup_team.get("firstName", ""),
                 "pickedUpDate": pickup_date,
-                "pickedUpEndDate": pickup_end_date,
-                "stillOwned": pickup_end_date == latest_date,
-                "addedPlayerId": added_p["playerId"] if added_p else None,
-                "addedPlayerName": added_p["playerName"] if added_p else None,
-                "addedEndDate": added_end_date if added_p else None,
-                "droppedTotals": dropped_totals,
-                "addedTotals": added_totals,
-                "diffTotals": _diff_stats(dropped_totals, added_totals),
-                "droppedAvg": dropped_avg,
-                "addedAvg": added_avg,
-                "diffAvg": _diff_stats(dropped_avg, added_avg),
-            }
-            moves_by_team.setdefault(drop_team_id, []).append(move_entry)
-
-    # Roll up per manager
-    managers_out: list[dict[str, Any]] = []
-    total_moves = 0
-
-    for t in teams:
-        tid = t["teamId"]
-        m_moves = moves_by_team.get(tid, [])
-        m_moves.sort(key=lambda m: m["diffTotals"]["z"], reverse=True)
-        total_moves += len(m_moves)
-
-        def _agg(field: str) -> dict[str, Any]:
-            keys = ("gp", "mins", "fgMade", "fgAtt", "ftMade", "ftAtt", "threes", "pts", "rebs", "asts", "stls", "blks", "tos")
-            sums = {k: sum(m[field][k] for m in m_moves) for k in keys}
-            gs_s = round(sum(m[field]["gs"] for m in m_moves), 1)
-            z_s = round(sum(m[field].get("z", 0.0) for m in m_moves), 2)
-            sums["fgPer"] = round(sums["fgMade"] / sums["fgAtt"], 4) if sums["fgAtt"] > 0 else 0.0
-            sums["ftPer"] = round(sums["ftMade"] / sums["ftAtt"], 4) if sums["ftAtt"] > 0 else 0.0
-            sums["gs"] = gs_s
-            sums["z"] = z_s
-            return sums
-
-        agg_dropped = _agg("droppedTotals")
-        agg_added = _agg("addedTotals")
-        agg_dropped_avg = _per_game_stats(agg_dropped)
-        agg_added_avg = _per_game_stats(agg_added)
-
-        managers_out.append(
-            {
-                "teamId": tid,
-                "fullTeamName": t["fullTeamName"],
-                "firstName": t["firstName"],
-                "dropsCount": len(m_moves),
-                "droppedTotals": agg_dropped,
-                "addedTotals": agg_added,
-                "diffTotals": _diff_stats(agg_dropped, agg_added),
-                "droppedAvg": agg_dropped_avg,
-                "addedAvg": agg_added_avg,
-                "diffAvg": _diff_stats(agg_dropped_avg, agg_added_avg),
-                "moves": m_moves,
+                "preGp": pre_totals["gp"],
+                "preAvg": pre_avg if pre_totals["gp"] > 0 else None,
+                "postTotals": {**post_totals, "vorpZ": vorp_total},
+                "postAvg": {**post_avg, "vorpZ": vorp_per_game},
+                "breakoutAvg": breakout_avg,
+                "breakoutTotals": breakout_totals,
             }
         )
 
-    managers_out.sort(key=lambda m: m["diffTotals"]["z"], reverse=True)
+    all_moves.sort(key=lambda m: m["postTotals"]["vorpZ"], reverse=True)
+    real_count = sum(1 for m in all_moves if m["isRealDrop"])
+
     return {
-        "managers": managers_out,
-        "totalMoves": total_moves,
+        "teams": [
+            {
+                "teamId": t["teamId"],
+                "fullTeamName": t["fullTeamName"],
+                "firstName": t["firstName"],
+            }
+            for t in teams
+        ],
+        "moves": all_moves,
+        "totalMoves": len(all_moves),
+        "realMovesCount": real_count,
+        "waiverZ": waiver_z,
         "asOfDate": latest_date,
     }
 
