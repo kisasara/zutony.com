@@ -105,14 +105,32 @@ function aggregateDropManagers(teams, moves, dropBasis, mode) {
           totalsObj[k] = Number(sumVal.toFixed(k === 'z' ? 2 : 1));
           avgObj[k] = Number((sumVal / totalGp).toFixed(k === 'z' ? 2 : 1));
         });
-        const fgDiff =
-          valid.reduce((s, m) => s + (m.breakoutAvg.fgPer || 0) * (m.postTotals?.gp || 0), 0) /
-          totalGp;
-        const ftDiff =
-          valid.reduce((s, m) => s + (m.breakoutAvg.ftPer || 0) * (m.postTotals?.gp || 0), 0) /
-          totalGp;
-        totalsObj.fgPer = Number(fgDiff.toFixed(4));
-        totalsObj.ftPer = Number(ftDiff.toFixed(4));
+        const fgValid = valid.filter((m) => m.breakoutAvg.fgPer != null);
+        const fgGp = fgValid.reduce((s, m) => s + (m.postTotals?.gp || 0), 0);
+        const ftValid = valid.filter((m) => m.breakoutAvg.ftPer != null);
+        const ftGp = ftValid.reduce((s, m) => s + (m.postTotals?.gp || 0), 0);
+        totalsObj.fgPer =
+          fgGp > 0
+            ? Number(
+                (
+                  fgValid.reduce(
+                    (s, m) => s + m.breakoutAvg.fgPer * (m.postTotals?.gp || 0),
+                    0
+                  ) / fgGp
+                ).toFixed(4)
+              )
+            : null;
+        totalsObj.ftPer =
+          ftGp > 0
+            ? Number(
+                (
+                  ftValid.reduce(
+                    (s, m) => s + m.breakoutAvg.ftPer * (m.postTotals?.gp || 0),
+                    0
+                  ) / ftGp
+                ).toFixed(4)
+              )
+            : null;
         avgObj.fgPer = totalsObj.fgPer;
         avgObj.ftPer = totalsObj.ftPer;
         agg = mode === 'totals' ? totalsObj : avgObj;
@@ -242,14 +260,32 @@ function aggregatePickupManagers(rawPickupManagers, realPickupsOnly, pickupBasis
           totalsObj[k] = Number(sumVal.toFixed(k === 'z' ? 2 : 1));
           avgObj[k] = Number((sumVal / totalGp).toFixed(k === 'z' ? 2 : 1));
         });
-        const fgDiff =
-          valid.reduce((s, m) => s + (m.vsPreAvg.fgPer || 0) * (m.totals?.gp || 0), 0) /
-          totalGp;
-        const ftDiff =
-          valid.reduce((s, m) => s + (m.vsPreAvg.ftPer || 0) * (m.totals?.gp || 0), 0) /
-          totalGp;
-        totalsObj.fgPer = Number(fgDiff.toFixed(4));
-        totalsObj.ftPer = Number(ftDiff.toFixed(4));
+        const fgValid = valid.filter((m) => m.vsPreAvg.fgPer != null);
+        const fgGp = fgValid.reduce((s, m) => s + (m.totals?.gp || 0), 0);
+        const ftValid = valid.filter((m) => m.vsPreAvg.ftPer != null);
+        const ftGp = ftValid.reduce((s, m) => s + (m.totals?.gp || 0), 0);
+        totalsObj.fgPer =
+          fgGp > 0
+            ? Number(
+                (
+                  fgValid.reduce(
+                    (s, m) => s + m.vsPreAvg.fgPer * (m.totals?.gp || 0),
+                    0
+                  ) / fgGp
+                ).toFixed(4)
+              )
+            : null;
+        totalsObj.ftPer =
+          ftGp > 0
+            ? Number(
+                (
+                  ftValid.reduce(
+                    (s, m) => s + m.vsPreAvg.ftPer * (m.totals?.gp || 0),
+                    0
+                  ) / ftGp
+                ).toFixed(4)
+              )
+            : null;
         avgObj.fgPer = totalsObj.fgPer;
         avgObj.ftPer = totalsObj.ftPer;
         agg = mode === 'totals' ? totalsObj : avgObj;
@@ -801,7 +837,7 @@ function FunStatsContainer({ data }) {
                       {PICKUP_STAT_COLS.map((col) => {
                         const v = st[col.key];
                         const [lo, hi] = hallFameRanges[col.key] || [0, 1];
-                        const bg = getHSLColor(v, lo, hi, col.inverse);
+                        const bg = v == null ? NEUT_BG : getHSLColor(v, lo, hi, col.inverse);
                         const d =
                           mode === 'avg' && col.avgDigits != null
                             ? col.avgDigits
@@ -951,7 +987,7 @@ function FunStatsContainer({ data }) {
                       {activeCols.map((col) => {
                         const v = st?.[col.key];
                         const [lo, hi] = hallShameRanges[col.key] || [-1, 1];
-                        const bg = getHSLColor(v, lo, hi, col.inverse);
+                        const bg = v == null ? NEUT_BG : getHSLColor(v, lo, hi, col.inverse);
                         const d =
                           mode === 'avg' && col.avgDigits != null
                             ? col.avgDigits
@@ -1135,9 +1171,10 @@ function FunStatsContainer({ data }) {
                     {activeCols.map((col) => {
                       const v = st[col.key];
                       const [lo, hi] = managerRanges[col.key] || [-1, 1];
-                      const bg = !hasRowData
-                        ? NEUT_BG
-                        : getHSLColor(v, lo, hi, col.inverse);
+                      const bg =
+                        !hasRowData || v == null
+                          ? NEUT_BG
+                          : getHSLColor(v, lo, hi, col.inverse);
                       const d =
                         mode === 'avg' && col.avgDigits != null
                           ? col.avgDigits
@@ -1313,7 +1350,7 @@ function FunStatsContainer({ data }) {
                           PICKUP_STAT_COLS.map((col) => {
                             const v = st?.[col.key];
                             const [lo, hi] = moveRanges[col.key] || [0, 1];
-                            const bg = getHSLColor(v, lo, hi, col.inverse);
+                            const bg = v == null ? NEUT_BG : getHSLColor(v, lo, hi, col.inverse);
                             const d =
                               mode === 'avg' && col.avgDigits != null
                                 ? col.avgDigits
@@ -1455,7 +1492,7 @@ function FunStatsContainer({ data }) {
                           activeCols.map((col) => {
                             const v = st?.[col.key];
                             const [lo, hi] = moveRanges[col.key] || [-1, 1];
-                            const bg = getHSLColor(v, lo, hi, col.inverse);
+                            const bg = v == null ? NEUT_BG : getHSLColor(v, lo, hi, col.inverse);
                             const d =
                               mode === 'avg' && col.avgDigits != null
                                 ? col.avgDigits

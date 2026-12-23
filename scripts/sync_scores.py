@@ -556,18 +556,24 @@ def parse_transactions_page(
         if not actions:
             continue
 
-        # Extract players in DOM order
+        # Extract players in DOM order (prefer anchor title="..." for abbreviated long names)
         players_in_row: list[dict[str, str]] = []
         seen_pids: set[str] = set()
         for p_m in re.finditer(
-            r'<a\b[^>]*href="https?://sports\.yahoo\.com/nba/players/(\d+)"[^>]*>(.*?)</a>',
+            r'(<a\b[^>]*href="https?://sports\.yahoo\.com/nba/players/(\d+)"[^>]*>)(.*?)</a>',
             tr,
             re.S | re.I,
         ):
-            pid = p_m.group(1)
-            pname = strip_tags(p_m.group(2)).strip()
-            if not pname or pid in seen_pids:
+            open_tag, pid, inner = p_m.group(1), p_m.group(2), p_m.group(3)
+            inner_txt = strip_tags(inner).strip()
+            if not inner_txt or pid in seen_pids:
                 continue
+            title_m = re.search(r"""\btitle=(?:"([^"]+)"|'([^']+)')""", open_tag, re.I)
+            pname = (
+                html.unescape((title_m.group(1) or title_m.group(2) or "")).strip()
+                if title_m
+                else ""
+            ) or inner_txt
             seen_pids.add(pid)
             players_in_row.append(
                 {"playerId": pid, "playerName": strip_character_accents(pname)}
@@ -811,15 +817,25 @@ def _per_game_stats(tot: dict[str, Any]) -> dict[str, Any]:
 
 
 def _diff_stats(dropped: dict[str, Any], added: dict[str, Any]) -> dict[str, Any]:
+    fg_diff = (
+        round(dropped["fgPer"] - added["fgPer"], 4)
+        if dropped.get("fgAtt", 0) > 0 and added.get("fgAtt", 0) > 0
+        else None
+    )
+    ft_diff = (
+        round(dropped["ftPer"] - added["ftPer"], 4)
+        if dropped.get("ftAtt", 0) > 0 and added.get("ftAtt", 0) > 0
+        else None
+    )
     return {
         "gp": dropped["gp"] - added["gp"],
         "mins": round(dropped["mins"] - added["mins"], 1),
         "fgMade": round(dropped["fgMade"] - added["fgMade"], 2),
         "fgAtt": round(dropped["fgAtt"] - added["fgAtt"], 2),
-        "fgPer": round(dropped["fgPer"] - added["fgPer"], 4),
+        "fgPer": fg_diff,
         "ftMade": round(dropped["ftMade"] - added["ftMade"], 2),
         "ftAtt": round(dropped["ftAtt"] - added["ftAtt"], 2),
-        "ftPer": round(dropped["ftPer"] - added["ftPer"], 4),
+        "ftPer": ft_diff,
         "threes": round(dropped["threes"] - added["threes"], 2),
         "pts": round(dropped["pts"] - added["pts"], 1),
         "rebs": round(dropped["rebs"] - added["rebs"], 1),
@@ -965,8 +981,8 @@ def build_unluckiest_drops(
             breakout_totals = {
                 "gp": pgp,
                 "mins": round((post_avg["mins"] - pre_avg["mins"]) * pgp, 1),
-                "fgPer": round(post_avg["fgPer"] - pre_avg["fgPer"], 4),
-                "ftPer": round(post_avg["ftPer"] - pre_avg["ftPer"], 4),
+                "fgPer": breakout_avg["fgPer"],
+                "ftPer": breakout_avg["ftPer"],
                 "threes": round((post_avg["threes"] - pre_avg["threes"]) * pgp, 1),
                 "pts": round((post_avg["pts"] - pre_avg["pts"]) * pgp, 1),
                 "rebs": round((post_avg["rebs"] - pre_avg["rebs"]) * pgp, 1),
@@ -1079,12 +1095,14 @@ def build_luckiest_pickups(
 
             # Find when add_team_id dropped this player (or latest_date if still owned)
             add_end_date = latest_date
+            add_still_owned = True
             for k in range(idx + 1, len(transactions)):
                 cand = transactions[k]
                 if cand["teamId"] == add_team_id and any(
                     p["playerId"] == apid for p in cand.get("dropped") or []
                 ):
                     add_end_date = cand["date"]
+                    add_still_owned = False
                     break
 
             # Check if another manager had previously dropped this player
@@ -1120,10 +1138,10 @@ def build_luckiest_pickups(
                     "mins": round((avg["mins"] - pre_avg["mins"]) * post_gp, 1),
                     "fgMade": round((avg["fgMade"] - pre_avg["fgMade"]) * post_gp, 2),
                     "fgAtt": round((avg["fgAtt"] - pre_avg["fgAtt"]) * post_gp, 2),
-                    "fgPer": round(avg["fgPer"] - pre_avg["fgPer"], 4),
+                    "fgPer": vs_pre_avg["fgPer"],
                     "ftMade": round((avg["ftMade"] - pre_avg["ftMade"]) * post_gp, 2),
                     "ftAtt": round((avg["ftAtt"] - pre_avg["ftAtt"]) * post_gp, 2),
-                    "ftPer": round(avg["ftPer"] - pre_avg["ftPer"], 4),
+                    "ftPer": vs_pre_avg["ftPer"],
                     "threes": round((avg["threes"] - pre_avg["threes"]) * post_gp, 1),
                     "pts": round((avg["pts"] - pre_avg["pts"]) * post_gp, 1),
                     "rebs": round((avg["rebs"] - pre_avg["rebs"]) * post_gp, 1),
@@ -1161,7 +1179,7 @@ def build_luckiest_pickups(
                 "addEndDate": add_end_date,
                 "daysOwned": days_owned,
                 "isRealPickup": is_real_pickup,
-                "stillOwned": add_end_date == latest_date,
+                "stillOwned": add_still_owned,
                 "playerId": apid,
                 "playerName": aname,
                 "droppedForName": dropped_for["playerName"] if dropped_for else None,
@@ -1215,14 +1233,26 @@ def build_luckiest_pickups(
                     for k in sum_keys
                 },
             }
-            # GP-weighted average FG% and FT% change vs pre-pickup
-            agg_vs_pre_totals["fgPer"] = round(
-                sum(m["vsPreAvg"]["fgPer"] * m["totals"]["gp"] for m in pre_moves) / pre_post_gp,
-                4,
+            # GP-weighted average FG% and FT% change vs pre-pickup (only where both sides had attempts)
+            fg_valid = [m for m in pre_moves if m["vsPreAvg"].get("fgPer") is not None]
+            fg_gp = sum(m["totals"]["gp"] for m in fg_valid)
+            agg_vs_pre_totals["fgPer"] = (
+                round(
+                    sum(m["vsPreAvg"]["fgPer"] * m["totals"]["gp"] for m in fg_valid) / fg_gp,
+                    4,
+                )
+                if fg_gp > 0
+                else None
             )
-            agg_vs_pre_totals["ftPer"] = round(
-                sum(m["vsPreAvg"]["ftPer"] * m["totals"]["gp"] for m in pre_moves) / pre_post_gp,
-                4,
+            ft_valid = [m for m in pre_moves if m["vsPreAvg"].get("ftPer") is not None]
+            ft_gp = sum(m["totals"]["gp"] for m in ft_valid)
+            agg_vs_pre_totals["ftPer"] = (
+                round(
+                    sum(m["vsPreAvg"]["ftPer"] * m["totals"]["gp"] for m in ft_valid) / ft_gp,
+                    4,
+                )
+                if ft_gp > 0
+                else None
             )
             agg_vs_pre_avg: dict[str, Any] = {
                 "gp": pre_post_gp,
