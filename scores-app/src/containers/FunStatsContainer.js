@@ -74,7 +74,7 @@ function fmtPlain(val, digits = 0, isPct = false) {
   return s;
 }
 
-function aggregateDropManagers(teams, moves, dropView, mode) {
+function aggregateDropManagers(teams, moves, dropBasis, mode) {
   const byTeam = new Map();
   teams.forEach((t) => byTeam.set(t.teamId, []));
   moves.forEach((mv) => {
@@ -82,22 +82,24 @@ function aggregateDropManagers(teams, moves, dropView, mode) {
     byTeam.get(mv.teamId).push(mv);
   });
 
-  const isBreakout = dropView === 'breakout';
-  const primaryKey = isBreakout ? 'z' : 'vorpZ';
+  const isVsPre = dropBasis === 'vsPre';
+  const primaryKey = isVsPre ? 'z' : 'vorpZ';
 
   return teams.map((t) => {
     const mMoves = byTeam.get(t.teamId) || [];
     let agg = {};
     let postRef = null;
     let preRef = null;
+    let totalPreGp = 0;
 
-    if (isBreakout) {
+    if (isVsPre) {
       const valid = mMoves.filter((m) => m.breakoutTotals && m.breakoutAvg);
       const totalGp = valid.reduce((s, m) => s + (m.postTotals?.gp || 0), 0);
+      totalPreGp = valid.reduce((s, m) => s + (m.preGp || 0), 0);
       if (totalGp > 0) {
         const sumKeys = ['threes', 'rebs', 'asts', 'stls', 'blks', 'tos', 'pts', 'z'];
-        const totalsObj = { gp: totalGp };
-        const avgObj = { gp: totalGp };
+        const totalsObj = { gp: totalGp, preGp: totalPreGp };
+        const avgObj = { gp: totalGp, preGp: totalPreGp };
         sumKeys.forEach((k) => {
           const sumVal = valid.reduce((s, m) => s + (m.breakoutTotals[k] || 0), 0);
           totalsObj[k] = Number(sumVal.toFixed(k === 'z' ? 2 : 1));
@@ -126,10 +128,11 @@ function aggregateDropManagers(teams, moves, dropView, mode) {
             totalGp;
         });
       } else {
-        agg = { gp: 0 };
+        agg = { gp: 0, preGp: 0 };
       }
     } else {
       const totalGp = mMoves.reduce((s, m) => s + (m.postTotals?.gp || 0), 0);
+      totalPreGp = mMoves.reduce((s, m) => s + (m.preGp || 0), 0);
       if (totalGp > 0) {
         const fgMade = mMoves.reduce((s, m) => s + (m.postTotals?.fgMade || 0), 0);
         const fgAtt = mMoves.reduce((s, m) => s + (m.postTotals?.fgAtt || 0), 0);
@@ -138,6 +141,7 @@ function aggregateDropManagers(teams, moves, dropView, mode) {
         const sumKeys = ['threes', 'rebs', 'asts', 'stls', 'blks', 'tos', 'pts'];
         const totalsObj = {
           gp: totalGp,
+          preGp: totalPreGp,
           fgPer: fgAtt > 0 ? fgMade / fgAtt : 0,
           ftPer: ftAtt > 0 ? ftMade / ftAtt : 0,
           vorpZ: Number(
@@ -146,6 +150,7 @@ function aggregateDropManagers(teams, moves, dropView, mode) {
         };
         const avgObj = {
           gp: totalGp,
+          preGp: totalPreGp,
           fgPer: totalsObj.fgPer,
           ftPer: totalsObj.ftPer,
           vorpZ: Number(
@@ -164,15 +169,15 @@ function aggregateDropManagers(teams, moves, dropView, mode) {
         });
         agg = mode === 'totals' ? totalsObj : avgObj;
       } else {
-        agg = { gp: 0 };
+        agg = { gp: 0, preGp: 0 };
       }
     }
 
     const sortedMoves = [...mMoves].sort((a, b) => {
-      const av = isBreakout
+      const av = isVsPre
         ? (mode === 'totals' ? a.breakoutTotals?.z : a.breakoutAvg?.z) ?? -Infinity
         : (mode === 'totals' ? a.postTotals?.vorpZ : a.postAvg?.vorpZ) ?? -Infinity;
-      const bv = isBreakout
+      const bv = isVsPre
         ? (mode === 'totals' ? b.breakoutTotals?.z : b.breakoutAvg?.z) ?? -Infinity
         : (mode === 'totals' ? b.postTotals?.vorpZ : b.postAvg?.vorpZ) ?? -Infinity;
       return bv - av;
@@ -180,7 +185,7 @@ function aggregateDropManagers(teams, moves, dropView, mode) {
 
     const worstMove = sortedMoves[0] || null;
     const worstVal = worstMove
-      ? isBreakout
+      ? isVsPre
         ? mode === 'totals'
           ? worstMove.breakoutTotals?.z
           : worstMove.breakoutAvg?.z
@@ -193,7 +198,7 @@ function aggregateDropManagers(teams, moves, dropView, mode) {
       teamId: t.teamId,
       fullTeamName: t.fullTeamName,
       firstName: t.firstName,
-      dropsCount: mMoves.length,
+      count: mMoves.length,
       stats: agg,
       postRef,
       preRef,
@@ -205,45 +210,8 @@ function aggregateDropManagers(teams, moves, dropView, mode) {
   });
 }
 
-function FunStatsContainer({ data }) {
-  const unluckiest = data?.funStats?.unluckiestDrops;
-  const luckiest = data?.funStats?.luckiestPickups;
-
-  const [activeStat, setActiveStat] = useState('unluckiestDrops'); // 'unluckiestDrops' | 'luckiestPickups'
-  const [dropView, setDropView] = useState('breakout'); // 'breakout' | 'ros'
-  const [realDropsOnly, setRealDropsOnly] = useState(true);
-  const [pickupBasis, setPickupBasis] = useState('raw'); // 'raw' | 'vsPre'
-  const [mode, setMode] = useState('totals'); // 'totals' | 'avg'
-  const [sortKey, setSortKey] = useState('z');
-  const [sortDesc, setSortDesc] = useState(true);
-  const [selectedDropTeamId, setSelectedDropTeamId] = useState(null);
-  const [selectedPickupTeamId, setSelectedPickupTeamId] = useState(
-    () => luckiest?.managers?.[0]?.teamId ?? null
-  );
-
-  const isPickups = activeStat === 'luckiestPickups';
-  const isBreakout = !isPickups && dropView === 'breakout';
-  const isRos = !isPickups && dropView === 'ros';
-  const isVsPre = isPickups && pickupBasis === 'vsPre';
-
-  const activeCols = isPickups
-    ? PICKUP_STAT_COLS
-    : isBreakout
-    ? BREAKOUT_COLS
-    : ROS_COLS;
-
-  // Filtered drop moves (Real Drops vs All Drops)
-  const filteredDropMoves = useMemo(() => {
-    const all = unluckiest?.moves || [];
-    return realDropsOnly ? all.filter((m) => m.isRealDrop) : all;
-  }, [unluckiest, realDropsOnly]);
-
-  const dropManagers = useMemo(() => {
-    const teams = unluckiest?.teams || data?.teams || [];
-    return aggregateDropManagers(teams, filteredDropMoves, dropView, mode);
-  }, [unluckiest, data, filteredDropMoves, dropView, mode]);
-
-  const rawPickupManagers = useMemo(() => luckiest?.managers || [], [luckiest]);
+function aggregatePickupManagers(rawPickupManagers, realPickupsOnly, pickupBasis, mode) {
+  const isVsPre = pickupBasis === 'vsPre';
   const pickupField = isVsPre
     ? mode === 'totals'
       ? 'vsPreTotals'
@@ -252,17 +220,181 @@ function FunStatsContainer({ data }) {
     ? 'totals'
     : 'avg';
 
-  const rawManagers = isPickups ? rawPickupManagers : dropManagers;
+  return rawPickupManagers.map((mgr) => {
+    const mMoves = realPickupsOnly
+      ? (mgr.moves || []).filter((m) => m.isRealPickup)
+      : mgr.moves || [];
+
+    let agg = {};
+    let postRef = null;
+    let preRef = null;
+
+    if (isVsPre) {
+      const valid = mMoves.filter((m) => m.vsPreTotals && m.vsPreAvg);
+      const totalGp = valid.reduce((s, m) => s + (m.totals?.gp || 0), 0);
+      const totalPreGp = valid.reduce((s, m) => s + (m.preGp || 0), 0);
+      if (totalGp > 0) {
+        const sumKeys = ['threes', 'rebs', 'asts', 'stls', 'blks', 'tos', 'pts', 'z'];
+        const totalsObj = { gp: totalGp, preGp: totalPreGp };
+        const avgObj = { gp: totalGp, preGp: totalPreGp };
+        sumKeys.forEach((k) => {
+          const sumVal = valid.reduce((s, m) => s + (m.vsPreTotals[k] || 0), 0);
+          totalsObj[k] = Number(sumVal.toFixed(k === 'z' ? 2 : 1));
+          avgObj[k] = Number((sumVal / totalGp).toFixed(k === 'z' ? 2 : 1));
+        });
+        const fgDiff =
+          valid.reduce((s, m) => s + (m.vsPreAvg.fgPer || 0) * (m.totals?.gp || 0), 0) /
+          totalGp;
+        const ftDiff =
+          valid.reduce((s, m) => s + (m.vsPreAvg.ftPer || 0) * (m.totals?.gp || 0), 0) /
+          totalGp;
+        totalsObj.fgPer = Number(fgDiff.toFixed(4));
+        totalsObj.ftPer = Number(ftDiff.toFixed(4));
+        avgObj.fgPer = totalsObj.fgPer;
+        avgObj.ftPer = totalsObj.ftPer;
+        agg = mode === 'totals' ? totalsObj : avgObj;
+
+        postRef = {};
+        preRef = {};
+        ['fgPer', 'ftPer', ...sumKeys].forEach((k) => {
+          postRef[k] =
+            valid.reduce((s, m) => s + (m.avg?.[k] || 0) * (m.totals?.gp || 0), 0) /
+            totalGp;
+          preRef[k] =
+            valid.reduce((s, m) => s + (m.preAvg?.[k] || 0) * (m.totals?.gp || 0), 0) /
+            totalGp;
+        });
+      } else {
+        agg = { gp: 0, preGp: 0 };
+      }
+    } else {
+      const totalGp = mMoves.reduce((s, m) => s + (m.totals?.gp || 0), 0);
+      const totalPreGp = mMoves.reduce((s, m) => s + (m.preGp || 0), 0);
+      if (totalGp > 0) {
+        const fgMade = mMoves.reduce((s, m) => s + (m.totals?.fgMade || 0), 0);
+        const fgAtt = mMoves.reduce((s, m) => s + (m.totals?.fgAtt || 0), 0);
+        const ftMade = mMoves.reduce((s, m) => s + (m.totals?.ftMade || 0), 0);
+        const ftAtt = mMoves.reduce((s, m) => s + (m.totals?.ftAtt || 0), 0);
+        const sumKeys = ['threes', 'rebs', 'asts', 'stls', 'blks', 'tos', 'pts', 'z'];
+        const totalsObj = {
+          gp: totalGp,
+          preGp: totalPreGp,
+          fgPer: fgAtt > 0 ? fgMade / fgAtt : 0,
+          ftPer: ftAtt > 0 ? ftMade / ftAtt : 0,
+        };
+        const avgObj = {
+          gp: totalGp,
+          preGp: totalPreGp,
+          fgPer: totalsObj.fgPer,
+          ftPer: totalsObj.ftPer,
+        };
+        sumKeys.forEach((k) => {
+          const sumVal = mMoves.reduce((s, m) => s + (m.totals?.[k] || 0), 0);
+          totalsObj[k] = Number(sumVal.toFixed(k === 'z' ? 2 : 0));
+          avgObj[k] = Number((sumVal / totalGp).toFixed(k === 'z' ? 2 : 1));
+        });
+        agg = mode === 'totals' ? totalsObj : avgObj;
+      } else {
+        agg = { gp: 0, preGp: 0 };
+      }
+    }
+
+    const sortedMoves = [...mMoves].sort(
+      (a, b) => (b[pickupField]?.z ?? -Infinity) - (a[pickupField]?.z ?? -Infinity)
+    );
+    const bestMove = sortedMoves[0] || null;
+    const bestVal = bestMove ? bestMove[pickupField]?.z ?? null : null;
+
+    return {
+      teamId: mgr.teamId,
+      fullTeamName: mgr.fullTeamName,
+      firstName: mgr.firstName,
+      count: mMoves.length,
+      stats: agg,
+      postRef,
+      preRef,
+      bestMove,
+      bestVal,
+      moves: sortedMoves,
+    };
+  });
+}
+
+function FunStatsContainer({ data }) {
+  const unluckiest = data?.funStats?.unluckiestDrops;
+  const luckiest = data?.funStats?.luckiestPickups;
+
+  const [activeStat, setActiveStat] = useState('unluckiestDrops'); // 'unluckiestDrops' | 'luckiestPickups'
+  const [dropBasis, setDropBasis] = useState('vsPre'); // 'vsPre' | 'raw'
+  const [pickupBasis, setPickupBasis] = useState('vsPre'); // 'vsPre' | 'raw'
+  const [realDropsOnly, setRealDropsOnly] = useState(true);
+  const [realPickupsOnly, setRealPickupsOnly] = useState(true);
+  const [mode, setMode] = useState('avg'); // default Per-Game Avg
+  const [sortKey, setSortKey] = useState('z');
+  const [sortDesc, setSortDesc] = useState(true);
+  const [selectedDropTeamId, setSelectedDropTeamId] = useState(null);
+  const [selectedPickupTeamId, setSelectedPickupTeamId] = useState(null);
+
+  const isPickups = activeStat === 'luckiestPickups';
+  const isDropVsPre = !isPickups && dropBasis === 'vsPre';
+  const isDropRaw = !isPickups && dropBasis === 'raw';
+  const isPickupVsPre = isPickups && pickupBasis === 'vsPre';
+  const isVsPreMode = isPickups ? isPickupVsPre : isDropVsPre;
+
+  const activeCols = isPickups
+    ? PICKUP_STAT_COLS
+    : isDropVsPre
+    ? BREAKOUT_COLS
+    : ROS_COLS;
+
+  const filteredDropMoves = useMemo(() => {
+    const all = unluckiest?.moves || [];
+    return realDropsOnly ? all.filter((m) => m.isRealDrop) : all;
+  }, [unluckiest, realDropsOnly]);
+
+  const dropManagers = useMemo(() => {
+    const teams = unluckiest?.teams || data?.teams || [];
+    return aggregateDropManagers(teams, filteredDropMoves, dropBasis, mode);
+  }, [unluckiest, data, filteredDropMoves, dropBasis, mode]);
+
+  const rawPickupManagers = useMemo(() => luckiest?.managers || [], [luckiest]);
+  const pickupManagers = useMemo(
+    () =>
+      aggregatePickupManagers(
+        rawPickupManagers,
+        realPickupsOnly,
+        pickupBasis,
+        mode
+      ),
+    [rawPickupManagers, realPickupsOnly, pickupBasis, mode]
+  );
+
+  const filteredPickupCount = useMemo(
+    () => pickupManagers.reduce((s, m) => s + m.count, 0),
+    [pickupManagers]
+  );
+
+  const pickupField = isPickupVsPre
+    ? mode === 'totals'
+      ? 'vsPreTotals'
+      : 'vsPreAvg'
+    : mode === 'totals'
+    ? 'totals'
+    : 'avg';
+
+  const rawManagers = isPickups ? pickupManagers : dropManagers;
   const selectedTeamId = isPickups ? selectedPickupTeamId : selectedDropTeamId;
   const setSelectedTeamId = isPickups
     ? setSelectedPickupTeamId
     : setSelectedDropTeamId;
 
   const effectiveSortKey = useMemo(() => {
-    if (sortKey === 'count' || sortKey === 'gp') return sortKey;
+    if (sortKey === 'count' || sortKey === 'gp' || sortKey === 'preGp') {
+      return sortKey;
+    }
     if (activeCols.some((c) => c.key === sortKey)) return sortKey;
-    return isRos ? 'vorpZ' : 'z';
-  }, [sortKey, activeCols, isRos]);
+    return isDropRaw ? 'vorpZ' : 'z';
+  }, [sortKey, activeCols, isDropRaw]);
 
   const sortedManagers = useMemo(() => {
     const arr = [...rawManagers];
@@ -270,11 +402,8 @@ function FunStatsContainer({ data }) {
       let av = 0;
       let bv = 0;
       if (effectiveSortKey === 'count') {
-        av = isPickups ? a.pickupsCount : a.dropsCount;
-        bv = isPickups ? b.pickupsCount : b.dropsCount;
-      } else if (isPickups) {
-        av = a[pickupField]?.[effectiveSortKey] ?? -Infinity;
-        bv = b[pickupField]?.[effectiveSortKey] ?? -Infinity;
+        av = a.count;
+        bv = b.count;
       } else {
         av = a.stats?.[effectiveSortKey] ?? -Infinity;
         bv = b.stats?.[effectiveSortKey] ?? -Infinity;
@@ -282,19 +411,15 @@ function FunStatsContainer({ data }) {
       return sortDesc ? bv - av : av - bv;
     });
     return arr;
-  }, [rawManagers, effectiveSortKey, sortDesc, isPickups, pickupField]);
+  }, [rawManagers, effectiveSortKey, sortDesc]);
 
   const managerRanges = useMemo(() => {
     const map = {};
     activeCols.forEach((col) => {
       const vals = rawManagers
-        .filter((m) => (isPickups ? m.pickupsCount : m.dropsCount) > 0)
-        .map((m) =>
-          isPickups
-            ? m[pickupField]?.[col.key] ?? 0
-            : m.stats?.[col.key] ?? 0
-        );
-      if (isBreakout || isVsPre) {
+        .filter((m) => (m.stats?.gp || 0) > 0)
+        .map((m) => m.stats?.[col.key] ?? 0);
+      if (isVsPreMode) {
         const maxAbs = Math.max(...vals.map((v) => Math.abs(v)), 0.001);
         map[col.key] = [-maxAbs, maxAbs];
       } else {
@@ -304,7 +429,7 @@ function FunStatsContainer({ data }) {
       }
     });
     return map;
-  }, [rawManagers, activeCols, isPickups, pickupField, isBreakout, isVsPre]);
+  }, [rawManagers, activeCols, isVsPreMode]);
 
   const selectedManager = useMemo(() => {
     if (!selectedTeamId) return null;
@@ -318,13 +443,13 @@ function FunStatsContainer({ data }) {
       const vals = moves
         .map((mv) => {
           if (isPickups) return mv[pickupField]?.[col.key];
-          if (isBreakout) {
+          if (isDropVsPre) {
             return (mode === 'totals' ? mv.breakoutTotals : mv.breakoutAvg)?.[col.key];
           }
           return (mode === 'totals' ? mv.postTotals : mv.postAvg)?.[col.key];
         })
         .filter((v) => v != null && !Number.isNaN(v));
-      if (isBreakout || isVsPre) {
+      if (isVsPreMode) {
         const maxAbs = Math.max(...vals.map((v) => Math.abs(v)), 0.001);
         map[col.key] = [-maxAbs, maxAbs];
       } else {
@@ -334,38 +459,40 @@ function FunStatsContainer({ data }) {
       }
     });
     return map;
-  }, [selectedManager, activeCols, isPickups, pickupField, isBreakout, isVsPre, mode]);
+  }, [selectedManager, activeCols, isPickups, pickupField, isDropVsPre, isVsPreMode, mode]);
 
   // Hall of Shame: Top 15 single worst drops across the whole league
   const hallOfShame = useMemo(() => {
     if (isPickups) return [];
     const list = filteredDropMoves
       .filter((mv) =>
-        isBreakout ? Boolean(mv.breakoutTotals && mv.breakoutAvg) : (mv.postTotals?.gp || 0) > 0
+        isDropVsPre
+          ? Boolean(mv.breakoutTotals && mv.breakoutAvg)
+          : (mv.postTotals?.gp || 0) > 0
       )
       .sort((a, b) => {
-        const av = isBreakout
+        const av = isDropVsPre
           ? (mode === 'totals' ? a.breakoutTotals?.z : a.breakoutAvg?.z) ?? -Infinity
           : (mode === 'totals' ? a.postTotals?.vorpZ : a.postAvg?.vorpZ) ?? -Infinity;
-        const bv = isBreakout
+        const bv = isDropVsPre
           ? (mode === 'totals' ? b.breakoutTotals?.z : b.breakoutAvg?.z) ?? -Infinity
           : (mode === 'totals' ? b.postTotals?.vorpZ : b.postAvg?.vorpZ) ?? -Infinity;
         return bv - av;
       });
     return list.slice(0, 15);
-  }, [filteredDropMoves, isPickups, isBreakout, mode]);
+  }, [filteredDropMoves, isPickups, isDropVsPre, mode]);
 
-  const hallRanges = useMemo(() => {
+  const hallShameRanges = useMemo(() => {
     const map = {};
     activeCols.forEach((col) => {
       const vals = hallOfShame
         .map((mv) =>
-          isBreakout
+          isDropVsPre
             ? (mode === 'totals' ? mv.breakoutTotals : mv.breakoutAvg)?.[col.key]
             : (mode === 'totals' ? mv.postTotals : mv.postAvg)?.[col.key]
         )
         .filter((v) => v != null && !Number.isNaN(v));
-      if (isBreakout) {
+      if (isDropVsPre) {
         const maxAbs = Math.max(...vals.map((v) => Math.abs(v)), 0.001);
         map[col.key] = [-maxAbs, maxAbs];
       } else {
@@ -375,17 +502,17 @@ function FunStatsContainer({ data }) {
       }
     });
     return map;
-  }, [hallOfShame, activeCols, isBreakout, mode]);
+  }, [hallOfShame, activeCols, isDropVsPre, mode]);
 
   // Hall of Fame: Top 15 single best pickups across the whole league
   const hallOfFame = useMemo(() => {
     if (!isPickups) return [];
     const all = [];
-    rawPickupManagers.forEach((mgr) => {
+    pickupManagers.forEach((mgr) => {
       (mgr.moves || []).forEach((mv) => {
         const st = mv[pickupField];
-        if (isVsPre && !st) return;
-        if (!isVsPre && (mv.totals?.gp || 0) <= 0) return;
+        if (isPickupVsPre && !st) return;
+        if (!isPickupVsPre && (mv.totals?.gp || 0) <= 0) return;
         all.push({
           ...mv,
           teamId: mgr.teamId,
@@ -394,17 +521,19 @@ function FunStatsContainer({ data }) {
         });
       });
     });
-    all.sort((a, b) => (b[pickupField]?.z ?? -Infinity) - (a[pickupField]?.z ?? -Infinity));
+    all.sort(
+      (a, b) => (b[pickupField]?.z ?? -Infinity) - (a[pickupField]?.z ?? -Infinity)
+    );
     return all.slice(0, 15);
-  }, [rawPickupManagers, isPickups, pickupField, isVsPre]);
+  }, [pickupManagers, isPickups, pickupField, isPickupVsPre]);
 
-  const hallOfFameRanges = useMemo(() => {
+  const hallFameRanges = useMemo(() => {
     const map = {};
     PICKUP_STAT_COLS.forEach((col) => {
       const vals = hallOfFame
         .map((mv) => mv[pickupField]?.[col.key])
         .filter((v) => v != null && !Number.isNaN(v));
-      if (isVsPre) {
+      if (isPickupVsPre) {
         const maxAbs = Math.max(...vals.map((v) => Math.abs(v)), 0.001);
         map[col.key] = [-maxAbs, maxAbs];
       } else {
@@ -414,7 +543,7 @@ function FunStatsContainer({ data }) {
       }
     });
     return map;
-  }, [hallOfFame, pickupField, isVsPre]);
+  }, [hallOfFame, pickupField, isPickupVsPre]);
 
   const handleSort = (key) => {
     if (effectiveSortKey === key) {
@@ -427,25 +556,25 @@ function FunStatsContainer({ data }) {
 
   const handleSelectStatTab = (tab) => {
     setActiveStat(tab);
-    setSortKey(tab === 'unluckiestDrops' && dropView === 'ros' ? 'vorpZ' : 'z');
+    setSortKey(tab === 'unluckiestDrops' && dropBasis === 'raw' ? 'vorpZ' : 'z');
     setSortDesc(true);
   };
 
-  const handleDropViewChange = (nextView) => {
-    setDropView(nextView);
-    setSortKey(nextView === 'ros' ? 'vorpZ' : 'z');
+  const handleDropBasisChange = (nextBasis) => {
+    setDropBasis(nextBasis);
+    setSortKey(nextBasis === 'raw' ? 'vorpZ' : 'z');
     setSortDesc(true);
   };
 
-  const dropInfoText = isBreakout
+  const dropInfoText = isDropVsPre
     ? 'Measures true breakout unluckiness: compares each dropped player’s overall rest-of-season per-game stats (Drop → Now) against their pre-drop pace. Completely immune to IL activations and streaming replacement mismatches. Higher positive Breakout Z (red) = exploded right after you dropped them.'
     : `Measures overall rest-of-season performance (Drop → Now) of players you dropped, scored by 9-cat Value Lost above a 12-team waiver-wire baseline (Z ≈ ${
         unluckiest?.waiverZ ?? -1.5
       }). Below-waiver drops count as 0.0 value lost instead of artificially looking "lucky".`;
 
-  const pickupInfoText = isVsPre
-    ? 'Measures breakout/buy-low timing: compares each picked-up player’s per-game stats while on your roster against their pre-pickup per-game stats before you added them. Totals mode multiplies the per-game surge by games played on your roster (extra value generated above their pre-pickup pace). Higher positive +Z (green) = picked up right before a breakout.'
-    : 'Ranks managers by the total 9-cat Z-score (Pickup Z) produced by all waiver/free-agent players they added while rostered by them. Includes both undrafted free-agent gems and players scooped from other managers’ drops. Higher positive Pickup Z (green) = best waiver pickups. Click any manager row to inspect every pickup.';
+  const pickupInfoText = isPickupVsPre
+    ? 'Measures breakout/buy-low timing: compares each picked-up player’s per-game stats while on your roster against their pre-pickup per-game stats before you added them. Totals mode multiplies the per-game surge by games played on your roster. Higher positive +Z (green) = picked up right before a breakout.'
+    : 'Ranks managers by the 9-cat Z-score (Pickup Z) produced by all waiver/free-agent players they added while rostered by them. Includes both undrafted free-agent gems and players scooped from other managers’ drops. Higher positive Pickup Z (green) = best waiver pickups.';
 
   const activeDataset = isPickups ? luckiest : unluckiest;
 
@@ -488,7 +617,9 @@ function FunStatsContainer({ data }) {
           />
           <MetaBadge className='num'>
             {isPickups
-              ? `${activeDataset.totalMoves} waiver/FA pickups`
+              ? `${filteredPickupCount} ${
+                  realPickupsOnly ? 'real pickups' : 'total pickups'
+                }`
               : `${filteredDropMoves.length} ${
                   realDropsOnly ? 'real drops' : 'total drops'
                 }`}
@@ -501,20 +632,20 @@ function FunStatsContainer({ data }) {
         <Controls>
           {!isPickups ? (
             <>
-              <ModeSwitch role='group' aria-label='Drop comparison view'>
+              <ModeSwitch role='group' aria-label='Drop comparison basis'>
                 <ModeBtn
                   type='button'
-                  $active={isBreakout}
-                  onClick={() => handleDropViewChange('breakout')}
+                  $active={isDropVsPre}
+                  onClick={() => handleDropBasisChange('vsPre')}
                 >
-                  After vs. Before
+                  vs Pre-Drop
                 </ModeBtn>
                 <ModeBtn
                   type='button'
-                  $active={isRos}
-                  onClick={() => handleDropViewChange('ros')}
+                  $active={isDropRaw}
+                  onClick={() => handleDropBasisChange('raw')}
                 >
-                  Post-Drop ROS
+                  Raw Stats
                 </ModeBtn>
               </ModeSwitch>
               <ToggleLabel title='Excludes 1–6 day streamers and players with fewer than 5 post-drop games'>
@@ -527,37 +658,47 @@ function FunStatsContainer({ data }) {
               </ToggleLabel>
             </>
           ) : (
-            <ModeSwitch role='group' aria-label='Raw stats or vs pre-pickup'>
-              <ModeBtn
-                type='button'
-                $active={pickupBasis === 'raw'}
-                onClick={() => setPickupBasis('raw')}
-              >
-                Raw Stats
-              </ModeBtn>
-              <ModeBtn
-                type='button'
-                $active={pickupBasis === 'vsPre'}
-                onClick={() => setPickupBasis('vsPre')}
-              >
-                vs Pre-Pickup
-              </ModeBtn>
-            </ModeSwitch>
+            <>
+              <ModeSwitch role='group' aria-label='Pickup comparison basis'>
+                <ModeBtn
+                  type='button'
+                  $active={isPickupVsPre}
+                  onClick={() => setPickupBasis('vsPre')}
+                >
+                  vs Pre-Pickup
+                </ModeBtn>
+                <ModeBtn
+                  type='button'
+                  $active={!isPickupVsPre}
+                  onClick={() => setPickupBasis('raw')}
+                >
+                  Raw Stats
+                </ModeBtn>
+              </ModeSwitch>
+              <ToggleLabel title='Excludes 1–6 day streamers and pickups with fewer than 5 games played on your roster'>
+                <input
+                  type='checkbox'
+                  checked={realPickupsOnly}
+                  onChange={(e) => setRealPickupsOnly(e.target.checked)}
+                />
+                Real Pickups Only (7d+ / 5+ GP)
+              </ToggleLabel>
+            </>
           )}
-          <ModeSwitch role='group' aria-label='Totals or per-game average'>
-            <ModeBtn
-              type='button'
-              $active={mode === 'totals'}
-              onClick={() => setMode('totals')}
-            >
-              Totals
-            </ModeBtn>
+          <ModeSwitch role='group' aria-label='Per-game average or totals'>
             <ModeBtn
               type='button'
               $active={mode === 'avg'}
               onClick={() => setMode('avg')}
             >
               Per-Game Avg
+            </ModeBtn>
+            <ModeBtn
+              type='button'
+              $active={mode === 'totals'}
+              onClick={() => setMode('totals')}
+            >
+              Totals
             </ModeBtn>
           </ModeSwitch>
         </Controls>
@@ -568,15 +709,15 @@ function FunStatsContainer({ data }) {
         <div className='zs-card-head'>
           <span className='zs-card-title'>
             {isPickups
-              ? isVsPre
+              ? isPickupVsPre
                 ? `Manager Rankings — Post-Pickup Surge vs. Pre-Pickup Pace (${
                     mode === 'totals' ? 'Extra Totals' : 'Per-Game Diff'
                   })`
                 : `Manager Rankings — Waiver & Free Agent Production (${
                     mode === 'totals' ? 'Totals' : 'Per-Game Avg'
                   })`
-              : isBreakout
-              ? `Manager Rankings — Post-Drop Breakout Jump (${
+              : isDropVsPre
+              ? `Manager Rankings — Post-Drop Breakout vs. Pre-Drop Pace (${
                   mode === 'totals' ? 'Extra Totals' : 'Per-Game Diff'
                 })`
               : `Manager Rankings — Overall Post-Drop ROS Production (${
@@ -598,10 +739,23 @@ function FunStatsContainer({ data }) {
                   {isPickups ? 'Adds' : 'Drops'}
                   {effectiveSortKey === 'count' ? (sortDesc ? ' ▼' : ' ▲') : ''}
                 </th>
-                {!isPickups ? <th className='l'>Worst Drop</th> : null}
-                <th className='sortable' onClick={() => handleSort('gp')}>
-                  GP{effectiveSortKey === 'gp' ? (sortDesc ? ' ▼' : ' ▲') : ''}
-                </th>
+                <th className='l'>{isPickups ? 'Best Pickup' : 'Worst Drop'}</th>
+                {isVsPreMode ? (
+                  <>
+                    <th className='sortable' onClick={() => handleSort('preGp')}>
+                      Pre GP
+                      {effectiveSortKey === 'preGp' ? (sortDesc ? ' ▼' : ' ▲') : ''}
+                    </th>
+                    <th className='sortable' onClick={() => handleSort('gp')}>
+                      Post GP
+                      {effectiveSortKey === 'gp' ? (sortDesc ? ' ▼' : ' ▲') : ''}
+                    </th>
+                  </>
+                ) : (
+                  <th className='sortable' onClick={() => handleSort('gp')}>
+                    GP{effectiveSortKey === 'gp' ? (sortDesc ? ' ▼' : ' ▲') : ''}
+                  </th>
+                )}
                 {activeCols.map((col) => (
                   <th
                     key={col.key}
@@ -618,94 +772,11 @@ function FunStatsContainer({ data }) {
               {sortedManagers.map((mgr, idx) => {
                 const isSelected = mgr.teamId === selectedTeamId;
                 const rowBg = isSelected ? 'var(--dt-sel-bg)' : undefined;
-
-                if (isPickups) {
-                  const st = mgr[pickupField] || {};
-                  return (
-                    <tr
-                      key={mgr.teamId}
-                      className='clickable'
-                      onClick={() =>
-                        setSelectedTeamId((prev) =>
-                          prev === mgr.teamId ? null : mgr.teamId
-                        )
-                      }
-                    >
-                      <td style={{ background: rowBg || NEUT_BG, fontWeight: 600 }}>
-                        {idx + 1}
-                      </td>
-                      <td className='l' style={{ background: rowBg }}>
-                        <MgrCell>
-                          <MgrName>{mgr.fullTeamName}</MgrName>
-                          <MgrSub>{mgr.firstName}</MgrSub>
-                        </MgrCell>
-                      </td>
-                      <td style={{ background: rowBg || NEUT_BG }}>
-                        {mgr.pickupsCount}
-                      </td>
-                      <td style={{ background: rowBg || NEUT_BG }}>
-                        {st.gp ?? 0}
-                      </td>
-                      {PICKUP_STAT_COLS.map((col) => {
-                        const v = st[col.key];
-                        const [lo, hi] = managerRanges[col.key] || [0, 1];
-                        const hasData = isVsPre
-                          ? Boolean(mgr[pickupField])
-                          : mgr.pickupsCount > 0;
-                        const bg = !hasData
-                          ? NEUT_BG
-                          : getHSLColor(v, lo, hi, col.inverse);
-                        const d =
-                          mode === 'avg' && col.avgDigits != null
-                            ? col.avgDigits
-                            : col.digits;
-                        const subDigits =
-                          col.avgDigits != null ? col.avgDigits : col.digits;
-                        return (
-                          <td
-                            key={col.key}
-                            style={{
-                              background: bg,
-                              fontWeight: col.bold ? 700 : undefined,
-                            }}
-                          >
-                            {isVsPre ? (
-                              hasData ? (
-                                <CellStack>
-                                  <span>{fmtSigned(v, d, col.isPct)}</span>
-                                  {mgr.postAvgRef && mgr.preAvgRef ? (
-                                    <SubCompare className='num'>
-                                      {fmtPlain(
-                                        mgr.postAvgRef[col.key],
-                                        subDigits,
-                                        col.isPct
-                                      )}{' '}
-                                      vs{' '}
-                                      {fmtPlain(
-                                        mgr.preAvgRef[col.key],
-                                        subDigits,
-                                        col.isPct
-                                      )}
-                                    </SubCompare>
-                                  ) : null}
-                                </CellStack>
-                              ) : (
-                                '—'
-                              )
-                            ) : col.key === 'z' ? (
-                              fmtSigned(v, d, false)
-                            ) : (
-                              fmtPlain(v, d, col.isPct)
-                            )}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  );
-                }
-
                 const st = mgr.stats || {};
-                const hasDropData = (st.gp || 0) > 0;
+                const hasRowData = (st.gp || 0) > 0;
+                const highlightMove = isPickups ? mgr.bestMove : mgr.worstMove;
+                const highlightVal = isPickups ? mgr.bestVal : mgr.worstVal;
+
                 return (
                   <tr
                     key={mgr.teamId}
@@ -726,15 +797,22 @@ function FunStatsContainer({ data }) {
                       </MgrCell>
                     </td>
                     <td style={{ background: rowBg || NEUT_BG }}>
-                      {mgr.dropsCount}
+                      {mgr.count}
                     </td>
                     <td className='l' style={{ background: rowBg }}>
-                      {mgr.worstMove ? (
+                      {highlightMove ? (
                         <MgrCell>
-                          <MgrName>{mgr.worstMove.droppedPlayerName}</MgrName>
+                          <MgrName>
+                            {isPickups
+                              ? highlightMove.playerName
+                              : highlightMove.droppedPlayerName}
+                          </MgrName>
                           <MgrSub className='num'>
-                            {mgr.worstVal != null
-                              ? `${fmtSigned(mgr.worstVal, mode === 'avg' ? 2 : 1)} Z`
+                            {highlightVal != null
+                              ? `${fmtSigned(
+                                  highlightVal,
+                                  mode === 'avg' ? 2 : 1
+                                )} Z`
                               : ''}
                           </MgrSub>
                         </MgrCell>
@@ -742,13 +820,24 @@ function FunStatsContainer({ data }) {
                         <MgrSub>—</MgrSub>
                       )}
                     </td>
-                    <td style={{ background: rowBg || NEUT_BG }}>
-                      {st.gp ?? 0}
-                    </td>
+                    {isVsPreMode ? (
+                      <>
+                        <td style={{ background: rowBg || NEUT_BG }}>
+                          {st.preGp ?? 0}
+                        </td>
+                        <td style={{ background: rowBg || NEUT_BG }}>
+                          {st.gp ?? 0}
+                        </td>
+                      </>
+                    ) : (
+                      <td style={{ background: rowBg || NEUT_BG }}>
+                        {st.gp ?? 0}
+                      </td>
+                    )}
                     {activeCols.map((col) => {
                       const v = st[col.key];
                       const [lo, hi] = managerRanges[col.key] || [-1, 1];
-                      const bg = !hasDropData
+                      const bg = !hasRowData
                         ? NEUT_BG
                         : getHSLColor(v, lo, hi, col.inverse);
                       const d =
@@ -765,20 +854,28 @@ function FunStatsContainer({ data }) {
                             fontWeight: col.bold ? 700 : undefined,
                           }}
                         >
-                          {!hasDropData ? (
+                          {!hasRowData ? (
                             '—'
-                          ) : isBreakout ? (
+                          ) : isVsPreMode ? (
                             <CellStack>
                               <span>{fmtSigned(v, d, col.isPct)}</span>
                               {mgr.postRef && mgr.preRef ? (
                                 <SubCompare className='num'>
-                                  {fmtPlain(mgr.postRef[col.key], subDigits, col.isPct)}{' '}
+                                  {fmtPlain(
+                                    mgr.postRef[col.key],
+                                    subDigits,
+                                    col.isPct
+                                  )}{' '}
                                   vs{' '}
-                                  {fmtPlain(mgr.preRef[col.key], subDigits, col.isPct)}
+                                  {fmtPlain(
+                                    mgr.preRef[col.key],
+                                    subDigits,
+                                    col.isPct
+                                  )}
                                 </SubCompare>
                               ) : null}
                             </CellStack>
-                          ) : col.key === 'vorpZ' ? (
+                          ) : col.key === 'z' || col.key === 'vorpZ' ? (
                             fmtSigned(v, d, false)
                           ) : (
                             fmtPlain(v, d, col.isPct)
@@ -802,18 +899,20 @@ function FunStatsContainer({ data }) {
               <span className='zs-card-title'>
                 {selectedManager.fullTeamName} ({selectedManager.firstName}) —{' '}
                 {isPickups
-                  ? `Waiver & FA Pickups (${selectedManager.pickupsCount} adds)`
-                  : `Dropped Players (${selectedManager.dropsCount} ${
+                  ? `Waiver & FA Pickups (${selectedManager.count} ${
+                      realPickupsOnly ? 'real pickups' : 'adds'
+                    })`
+                  : `Dropped Players (${selectedManager.count} ${
                       realDropsOnly ? 'real drops' : 'drops'
                     })`}
               </span>
               <PeriodLegend>
                 {isPickups
-                  ? isVsPre
-                    ? 'Compares each player’s per-game stats while on your roster vs. their season pace before you added them (subtext: After/G vs Before/G)'
+                  ? isPickupVsPre
+                    ? 'Compares each player’s per-game stats while on your roster vs. their season pace before you added them (subtext: Post/G vs Pre/G)'
                     : 'Stats calculated over each picked-up player’s ownership period (Add → Drop/Now)'
-                  : isBreakout
-                  ? 'Compares each dropped player’s overall rest-of-season pace (Drop → Now) vs. their pre-drop pace (subtext: After/G vs Before/G)'
+                  : isDropVsPre
+                  ? 'Compares each dropped player’s overall rest-of-season pace (Drop → Now) vs. their pre-drop pace (subtext: Post/G vs Pre/G)'
                   : 'Overall rest-of-season stats (Drop → Now) with Value Lost scored above 12-team waiver replacement'}
               </PeriodLegend>
             </DetailHeadLeft>
@@ -829,7 +928,9 @@ function FunStatsContainer({ data }) {
           {selectedManager.moves.length === 0 ? (
             <EmptyNote>
               {isPickups
-                ? `${selectedManager.firstName} has not made any waiver or free-agent pickups this season.`
+                ? `No matching ${
+                    realPickupsOnly ? 'real pickups (7d+ / 5+ GP)' : 'pickups'
+                  } for ${selectedManager.firstName}.`
                 : `No matching ${
                     realDropsOnly ? 'real drops (7d+ / 5+ GP)' : 'drops'
                   } for ${selectedManager.firstName}.`}
@@ -842,128 +943,137 @@ function FunStatsContainer({ data }) {
                     <th className='l'>Picked Up Player</th>
                     <th className='l'>Source</th>
                     <th className='l'>Dropped</th>
-                    <th>GP</th>
+                    {isPickupVsPre ? (
+                      <>
+                        <th>Pre GP</th>
+                        <th>Post GP</th>
+                      </>
+                    ) : (
+                      <th>GP</th>
+                    )}
                     {PICKUP_STAT_COLS.map((col) => (
                       <th key={col.key}>{col.label}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {[...selectedManager.moves]
-                    .sort((a, b) => {
-                      const av = a[pickupField]?.z ?? -Infinity;
-                      const bv = b[pickupField]?.z ?? -Infinity;
-                      return bv - av;
-                    })
-                    .map((mv, i) => {
-                      const st = mv[pickupField];
-                      const hasPreData = !isVsPre || Boolean(st);
-                      return (
-                        <tr key={`${mv.addDate}-${mv.playerId}-${i}`}>
-                          <td className='l'>
-                            <MgrCell>
-                              <MgrName>{mv.playerName}</MgrName>
-                              <MgrSub className='num'>
-                                Stats:{' '}
-                                {fmtPeriod(
-                                  mv.addDate,
-                                  mv.addEndDate,
-                                  mv.stillOwned,
-                                  activeDataset.asOfDate
-                                )}
-                                {isVsPre ? ` · ${mv.preGp ?? 0} pre GP` : ''}
-                              </MgrSub>
-                            </MgrCell>
-                          </td>
-                          <td className='l'>
-                            <MgrCell>
-                              <MgrName>
-                                {mv.scoopedFromTeamName
-                                  ? `Scooped: ${mv.scoopedFromTeamName}`
-                                  : 'Free Agent / Waivers'}
-                              </MgrName>
-                              <MgrSub className='num'>
-                                {mv.scoopedFromTeamName
-                                  ? `${mv.scoopedFromName} · dropped ${fmtShortDate(
-                                      mv.scoopedDropDate
-                                    )}`
-                                  : 'Undrafted / unrostered'}
-                              </MgrSub>
-                            </MgrCell>
-                          </td>
-                          <td className='l'>
-                            <MgrCell>
-                              <MgrName>{mv.droppedForName || 'Open slot'}</MgrName>
-                            </MgrCell>
-                          </td>
+                  {selectedManager.moves.map((mv, i) => {
+                    const st = mv[pickupField];
+                    const hasPreData = !isPickupVsPre || Boolean(st);
+                    return (
+                      <tr key={`${mv.addDate}-${mv.playerId}-${i}`}>
+                        <td className='l'>
+                          <MgrCell>
+                            <MgrName>{mv.playerName}</MgrName>
+                            <MgrSub className='num'>
+                              Stats:{' '}
+                              {fmtPeriod(
+                                mv.addDate,
+                                mv.addEndDate,
+                                mv.stillOwned,
+                                activeDataset.asOfDate
+                              )}
+                            </MgrSub>
+                          </MgrCell>
+                        </td>
+                        <td className='l'>
+                          <MgrCell>
+                            <MgrName>
+                              {mv.scoopedFromTeamName
+                                ? `Scooped: ${mv.scoopedFromTeamName}`
+                                : 'Free Agent / Waivers'}
+                            </MgrName>
+                            <MgrSub className='num'>
+                              {mv.scoopedFromTeamName
+                                ? `${mv.scoopedFromName} · dropped ${fmtShortDate(
+                                    mv.scoopedDropDate
+                                  )}`
+                                : 'Undrafted / unrostered'}
+                            </MgrSub>
+                          </MgrCell>
+                        </td>
+                        <td className='l'>
+                          <MgrCell>
+                            <MgrName>{mv.droppedForName || 'Open slot'}</MgrName>
+                          </MgrCell>
+                        </td>
+                        {isPickupVsPre ? (
+                          <>
+                            <td style={{ background: NEUT_BG }}>
+                              {mv.preGp ?? 0}
+                            </td>
+                            <td style={{ background: NEUT_BG }}>
+                              {mv.totals?.gp ?? 0}
+                            </td>
+                          </>
+                        ) : (
                           <td style={{ background: NEUT_BG }}>
                             {mv.totals?.gp ?? 0}
                           </td>
-                          {hasPreData ? (
-                            PICKUP_STAT_COLS.map((col) => {
-                              const v = st?.[col.key];
-                              const [lo, hi] = moveRanges[col.key] || [0, 1];
-                              const bg = getHSLColor(v, lo, hi, col.inverse);
-                              const d =
-                                mode === 'avg' && col.avgDigits != null
-                                  ? col.avgDigits
-                                  : col.digits;
-                              const subDigits =
-                                col.avgDigits != null
-                                  ? col.avgDigits
-                                  : col.digits;
-                              return (
-                                <td
-                                  key={col.key}
-                                  style={{
-                                    background: bg,
-                                    fontWeight: col.bold ? 700 : undefined,
-                                  }}
-                                >
-                                  {isVsPre ? (
-                                    <CellStack>
-                                      <span>{fmtSigned(v, d, col.isPct)}</span>
-                                      {mv.avg && mv.preAvg ? (
-                                        <SubCompare className='num'>
-                                          {fmtPlain(
-                                            mv.avg[col.key],
-                                            subDigits,
-                                            col.isPct
-                                          )}{' '}
-                                          vs{' '}
-                                          {fmtPlain(
-                                            mv.preAvg[col.key],
-                                            subDigits,
-                                            col.isPct
-                                          )}
-                                        </SubCompare>
-                                      ) : null}
-                                    </CellStack>
-                                  ) : col.key === 'z' ? (
-                                    fmtSigned(v, d, false)
-                                  ) : (
-                                    fmtPlain(v, d, col.isPct)
-                                  )}
-                                </td>
-                              );
-                            })
-                          ) : (
-                            <td
-                              colSpan={PICKUP_STAT_COLS.length}
-                              style={{
-                                background: NEUT_BG,
-                                color: '#64748b',
-                                fontSize: '11px',
-                              }}
-                            >
-                              {mv.preGp === 0
-                                ? 'No games played before pickup'
-                                : 'No games played after pickup'}
-                            </td>
-                          )}
-                        </tr>
-                      );
-                    })}
+                        )}
+                        {hasPreData ? (
+                          PICKUP_STAT_COLS.map((col) => {
+                            const v = st?.[col.key];
+                            const [lo, hi] = moveRanges[col.key] || [0, 1];
+                            const bg = getHSLColor(v, lo, hi, col.inverse);
+                            const d =
+                              mode === 'avg' && col.avgDigits != null
+                                ? col.avgDigits
+                                : col.digits;
+                            const subDigits =
+                              col.avgDigits != null ? col.avgDigits : col.digits;
+                            return (
+                              <td
+                                key={col.key}
+                                style={{
+                                  background: bg,
+                                  fontWeight: col.bold ? 700 : undefined,
+                                }}
+                              >
+                                {isPickupVsPre ? (
+                                  <CellStack>
+                                    <span>{fmtSigned(v, d, col.isPct)}</span>
+                                    {mv.avg && mv.preAvg ? (
+                                      <SubCompare className='num'>
+                                        {fmtPlain(
+                                          mv.avg[col.key],
+                                          subDigits,
+                                          col.isPct
+                                        )}{' '}
+                                        vs{' '}
+                                        {fmtPlain(
+                                          mv.preAvg[col.key],
+                                          subDigits,
+                                          col.isPct
+                                        )}
+                                      </SubCompare>
+                                    ) : null}
+                                  </CellStack>
+                                ) : col.key === 'z' ? (
+                                  fmtSigned(v, d, false)
+                                ) : (
+                                  fmtPlain(v, d, col.isPct)
+                                )}
+                              </td>
+                            );
+                          })
+                        ) : (
+                          <td
+                            colSpan={PICKUP_STAT_COLS.length}
+                            style={{
+                              background: NEUT_BG,
+                              color: '#64748b',
+                              fontSize: '11px',
+                            }}
+                          >
+                            {mv.preGp === 0
+                              ? 'No games played before pickup'
+                              : 'No games played after pickup'}
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -974,7 +1084,14 @@ function FunStatsContainer({ data }) {
                   <tr>
                     <th className='l'>Dropped Player</th>
                     <th className='l'>Next Owner</th>
-                    <th>GP</th>
+                    {isDropVsPre ? (
+                      <>
+                        <th>Pre GP</th>
+                        <th>Post GP</th>
+                      </>
+                    ) : (
+                      <th>GP</th>
+                    )}
                     {activeCols.map((col) => (
                       <th key={col.key}>{col.label}</th>
                     ))}
@@ -982,14 +1099,14 @@ function FunStatsContainer({ data }) {
                 </thead>
                 <tbody>
                   {selectedManager.moves.map((mv, i) => {
-                    const st = isBreakout
+                    const st = isDropVsPre
                       ? mode === 'totals'
                         ? mv.breakoutTotals
                         : mv.breakoutAvg
                       : mode === 'totals'
                       ? mv.postTotals
                       : mv.postAvg;
-                    const hasRowData = isBreakout
+                    const hasRowData = isDropVsPre
                       ? Boolean(st)
                       : (mv.postTotals?.gp || 0) > 0;
                     return (
@@ -1022,16 +1139,20 @@ function FunStatsContainer({ data }) {
                             </MgrSub>
                           </MgrCell>
                         </td>
-                        <td style={{ background: NEUT_BG }}>
-                          <CellStack>
-                            <span>{mv.postTotals?.gp ?? 0}</span>
-                            {isBreakout ? (
-                              <SubCompare className='num'>
-                                {mv.preGp ?? 0} pre
-                              </SubCompare>
-                            ) : null}
-                          </CellStack>
-                        </td>
+                        {isDropVsPre ? (
+                          <>
+                            <td style={{ background: NEUT_BG }}>
+                              {mv.preGp ?? 0}
+                            </td>
+                            <td style={{ background: NEUT_BG }}>
+                              {mv.postTotals?.gp ?? 0}
+                            </td>
+                          </>
+                        ) : (
+                          <td style={{ background: NEUT_BG }}>
+                            {mv.postTotals?.gp ?? 0}
+                          </td>
+                        )}
                         {hasRowData ? (
                           activeCols.map((col) => {
                             const v = st?.[col.key];
@@ -1051,7 +1172,7 @@ function FunStatsContainer({ data }) {
                                   fontWeight: col.bold ? 700 : undefined,
                                 }}
                               >
-                                {isBreakout ? (
+                                {isDropVsPre ? (
                                   <CellStack>
                                     <span>{fmtSigned(v, d, col.isPct)}</span>
                                     {mv.postAvg && mv.preAvg ? (
@@ -1109,11 +1230,11 @@ function FunStatsContainer({ data }) {
             <DetailHeadLeft>
               <span className='zs-card-title'>
                 Hall of Fame — Top {hallOfFame.length} Best Individual Pickups (
-                {isVsPre ? 'Biggest Post-Pickup Surges' : 'Highest Pickup Value'})
+                {isPickupVsPre ? 'Biggest Post-Pickup Surges' : 'Highest Pickup Value'})
               </span>
               <PeriodLegend>
-                League-wide best single waiver &amp; free-agent pickups over each
-                manager’s ownership period
+                League-wide best single pickups (
+                {realPickupsOnly ? '7d+ owned & 5+ post-pickup GP' : 'all pickups'})
               </PeriodLegend>
             </DetailHeadLeft>
           </div>
@@ -1125,7 +1246,14 @@ function FunStatsContainer({ data }) {
                   <th className='l'>Picked Up Player</th>
                   <th className='l'>Picked Up By</th>
                   <th className='l'>Source</th>
-                  <th>GP</th>
+                  {isPickupVsPre ? (
+                    <>
+                      <th>Pre GP</th>
+                      <th>Post GP</th>
+                    </>
+                  ) : (
+                    <th>GP</th>
+                  )}
                   {PICKUP_STAT_COLS.map((col) => (
                     <th key={col.key}>{col.label}</th>
                   ))}
@@ -1150,7 +1278,6 @@ function FunStatsContainer({ data }) {
                               mv.stillOwned,
                               activeDataset.asOfDate
                             )}
-                            {isVsPre ? ` · ${mv.preGp ?? 0} pre GP` : ''}
                           </MgrSub>
                         </MgrCell>
                       </td>
@@ -1176,12 +1303,23 @@ function FunStatsContainer({ data }) {
                           </MgrSub>
                         </MgrCell>
                       </td>
-                      <td style={{ background: NEUT_BG }}>
-                        {mv.totals?.gp ?? 0}
-                      </td>
+                      {isPickupVsPre ? (
+                        <>
+                          <td style={{ background: NEUT_BG }}>
+                            {mv.preGp ?? 0}
+                          </td>
+                          <td style={{ background: NEUT_BG }}>
+                            {mv.totals?.gp ?? 0}
+                          </td>
+                        </>
+                      ) : (
+                        <td style={{ background: NEUT_BG }}>
+                          {mv.totals?.gp ?? 0}
+                        </td>
+                      )}
                       {PICKUP_STAT_COLS.map((col) => {
                         const v = st[col.key];
-                        const [lo, hi] = hallOfFameRanges[col.key] || [0, 1];
+                        const [lo, hi] = hallFameRanges[col.key] || [0, 1];
                         const bg = getHSLColor(v, lo, hi, col.inverse);
                         const d =
                           mode === 'avg' && col.avgDigits != null
@@ -1197,7 +1335,7 @@ function FunStatsContainer({ data }) {
                               fontWeight: col.bold ? 700 : undefined,
                             }}
                           >
-                            {isVsPre ? (
+                            {isPickupVsPre ? (
                               <CellStack>
                                 <span>{fmtSigned(v, d, col.isPct)}</span>
                                 {mv.avg && mv.preAvg ? (
@@ -1240,10 +1378,11 @@ function FunStatsContainer({ data }) {
             <DetailHeadLeft>
               <span className='zs-card-title'>
                 Hall of Shame — Top {hallOfShame.length} Worst Individual Drops (
-                {isBreakout ? 'Biggest Breakouts' : 'Most ROS Value Lost'})
+                {isDropVsPre ? 'Biggest Breakouts' : 'Most ROS Value Lost'})
               </span>
               <PeriodLegend>
-                League-wide worst single drops ({realDropsOnly ? '7d+ owned / Drafted & 5+ post-drop GP' : 'all drops'})
+                League-wide worst single drops (
+                {realDropsOnly ? '7d+ owned / Drafted & 5+ post-drop GP' : 'all drops'})
               </PeriodLegend>
             </DetailHeadLeft>
           </div>
@@ -1255,7 +1394,14 @@ function FunStatsContainer({ data }) {
                   <th className='l'>Dropped Player</th>
                   <th className='l'>Dropped By</th>
                   <th className='l'>Next Owner</th>
-                  <th>GP</th>
+                  {isDropVsPre ? (
+                    <>
+                      <th>Pre GP</th>
+                      <th>Post GP</th>
+                    </>
+                  ) : (
+                    <th>GP</th>
+                  )}
                   {activeCols.map((col) => (
                     <th key={col.key}>{col.label}</th>
                   ))}
@@ -1263,7 +1409,7 @@ function FunStatsContainer({ data }) {
               </thead>
               <tbody>
                 {hallOfShame.map((mv, idx) => {
-                  const st = isBreakout
+                  const st = isDropVsPre
                     ? mode === 'totals'
                       ? mv.breakoutTotals
                       : mv.breakoutAvg
@@ -1307,12 +1453,23 @@ function FunStatsContainer({ data }) {
                           </MgrSub>
                         </MgrCell>
                       </td>
-                      <td style={{ background: NEUT_BG }}>
-                        {mv.postTotals?.gp ?? 0}
-                      </td>
+                      {isDropVsPre ? (
+                        <>
+                          <td style={{ background: NEUT_BG }}>
+                            {mv.preGp ?? 0}
+                          </td>
+                          <td style={{ background: NEUT_BG }}>
+                            {mv.postTotals?.gp ?? 0}
+                          </td>
+                        </>
+                      ) : (
+                        <td style={{ background: NEUT_BG }}>
+                          {mv.postTotals?.gp ?? 0}
+                        </td>
+                      )}
                       {activeCols.map((col) => {
                         const v = st?.[col.key];
-                        const [lo, hi] = hallRanges[col.key] || [-1, 1];
+                        const [lo, hi] = hallShameRanges[col.key] || [-1, 1];
                         const bg = getHSLColor(v, lo, hi, col.inverse);
                         const d =
                           mode === 'avg' && col.avgDigits != null
@@ -1328,7 +1485,7 @@ function FunStatsContainer({ data }) {
                               fontWeight: col.bold ? 700 : undefined,
                             }}
                           >
-                            {isBreakout ? (
+                            {isDropVsPre ? (
                               <CellStack>
                                 <span>{fmtSigned(v, d, col.isPct)}</span>
                                 {mv.postAvg && mv.preAvg ? (

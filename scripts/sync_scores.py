@@ -1143,10 +1143,24 @@ def build_luckiest_pickups(
                 if scooped_from_team_id is not None
                 else {}
             )
+            add_team = team_by_id.get(add_team_id, {})
+            try:
+                days_owned = max(
+                    0,
+                    (date.fromisoformat(add_end_date) - date.fromisoformat(add_date)).days,
+                )
+            except Exception:
+                days_owned = 0
+            is_real_pickup = days_owned >= 7 and totals["gp"] >= 5
 
             move_entry = {
+                "teamId": add_team_id,
+                "teamName": add_team.get("fullTeamName", f"Team {add_team_id}"),
+                "managerName": add_team.get("firstName", ""),
                 "addDate": add_date,
                 "addEndDate": add_end_date,
+                "daysOwned": days_owned,
+                "isRealPickup": is_real_pickup,
                 "stillOwned": add_end_date == latest_date,
                 "playerId": apid,
                 "playerName": aname,
