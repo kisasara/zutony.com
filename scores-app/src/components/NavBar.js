@@ -124,7 +124,11 @@ function NavBar() {
               </NavItem>
             ))}
 
-            <DropdownWrap ref={dropdownRef}>
+            <DropdownWrap
+              ref={dropdownRef}
+              onMouseEnter={() => setLeagueOpen(true)}
+              onMouseLeave={() => setLeagueOpen(false)}
+            >
               <DropdownTrigger
                 type='button'
                 $active={isLeagueActive || leagueOpen}
@@ -136,19 +140,21 @@ function NavBar() {
                 <Caret $open={leagueOpen}>▾</Caret>
               </DropdownTrigger>
               {leagueOpen ? (
-                <DropdownMenu role='menu'>
-                  {LEAGUE_NAV_LINKS.map((item) => (
-                    <DropdownItem
-                      key={item.to}
-                      to={item.to}
-                      role='menuitem'
-                      $active={isActive(item.to)}
-                      onClick={() => setLeagueOpen(false)}
-                    >
-                      {item.label}
-                    </DropdownItem>
-                  ))}
-                </DropdownMenu>
+                <DropdownBridge>
+                  <DropdownMenu role='menu'>
+                    {LEAGUE_NAV_LINKS.map((item) => (
+                      <DropdownItem
+                        key={item.to}
+                        to={item.to}
+                        role='menuitem'
+                        $active={isActive(item.to)}
+                        onClick={() => setLeagueOpen(false)}
+                      >
+                        {item.label}
+                      </DropdownItem>
+                    ))}
+                  </DropdownMenu>
+                </DropdownBridge>
               ) : null}
             </DropdownWrap>
           </DesktopNav>
@@ -309,10 +315,15 @@ const Caret = styled.span`
   transform: ${(props) => (props.$open ? 'rotate(180deg)' : 'none')};
 `;
 
-const DropdownMenu = styled.div`
+const DropdownBridge = styled.div`
   position: absolute;
-  top: calc(100% + 6px);
+  top: 100%;
   left: 0;
+  padding-top: 6px;
+  z-index: 50;
+`;
+
+const DropdownMenu = styled.div`
   min-width: 150px;
   padding: 5px;
   border-radius: 10px;
@@ -322,7 +333,6 @@ const DropdownMenu = styled.div`
   display: flex;
   flex-direction: column;
   gap: 2px;
-  z-index: 50;
 `;
 
 const DropdownItem = styled(Link)`
