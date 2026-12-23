@@ -6,6 +6,7 @@ import Home from './pages/Home';
 import Teams from './pages/Teams';
 import Matchups from './pages/Matchups';
 import LiveFeed from './pages/LiveFeed';
+import FunStats from './pages/FunStats';
 import Scoreboard from './pages/Scoreboard';
 import Compare from './pages/Compare';
 import DraftRecap from './pages/DraftRecap';
@@ -99,6 +100,10 @@ function App() {
           <Route
             path='/live'
             render={(props) => <LiveFeed {...props} maxWidth={maxWidth} />}
+          />
+          <Route
+            path='/fun-stats'
+            render={(props) => <FunStats {...props} maxWidth={maxWidth} />}
           />
           <Route
             path='/compare'

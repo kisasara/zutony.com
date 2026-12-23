@@ -14,6 +14,7 @@ const NAV_LINKS = [
   { to: '/compare', label: 'Compare' },
   { to: '/draft', label: 'Draft' },
   { to: '/players', label: 'Players' },
+  { to: '/fun-stats', label: 'Fun Stats' },
 ];
 
 function BulbIcon({ isDark }) {
