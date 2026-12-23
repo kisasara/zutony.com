@@ -377,6 +377,45 @@ function FunStatsContainer({ data }) {
     return map;
   }, [hallOfShame, activeCols, isBreakout, mode]);
 
+  // Hall of Fame: Top 15 single best pickups across the whole league
+  const hallOfFame = useMemo(() => {
+    if (!isPickups) return [];
+    const all = [];
+    rawPickupManagers.forEach((mgr) => {
+      (mgr.moves || []).forEach((mv) => {
+        const st = mv[pickupField];
+        if (isVsPre && !st) return;
+        if (!isVsPre && (mv.totals?.gp || 0) <= 0) return;
+        all.push({
+          ...mv,
+          teamId: mgr.teamId,
+          teamName: mgr.fullTeamName,
+          managerName: mgr.firstName,
+        });
+      });
+    });
+    all.sort((a, b) => (b[pickupField]?.z ?? -Infinity) - (a[pickupField]?.z ?? -Infinity));
+    return all.slice(0, 15);
+  }, [rawPickupManagers, isPickups, pickupField, isVsPre]);
+
+  const hallOfFameRanges = useMemo(() => {
+    const map = {};
+    PICKUP_STAT_COLS.forEach((col) => {
+      const vals = hallOfFame
+        .map((mv) => mv[pickupField]?.[col.key])
+        .filter((v) => v != null && !Number.isNaN(v));
+      if (isVsPre) {
+        const maxAbs = Math.max(...vals.map((v) => Math.abs(v)), 0.001);
+        map[col.key] = [-maxAbs, maxAbs];
+      } else {
+        const lo = vals.length ? Math.min(...vals) : 0;
+        const hi = vals.length ? Math.max(...vals) : 1;
+        map[col.key] = lo === hi ? [lo - 1, hi + 1] : [lo, hi];
+      }
+    });
+    return map;
+  }, [hallOfFame, pickupField, isVsPre]);
+
   const handleSort = (key) => {
     if (effectiveSortKey === key) {
       setSortDesc((prev) => !prev);
@@ -1060,6 +1099,137 @@ function FunStatsContainer({ data }) {
               </table>
             </div>
           )}
+        </div>
+      ) : null}
+
+      {/* Hall of Fame: Top 15 Single Best Pickups of the Season */}
+      {isPickups && hallOfFame.length > 0 ? (
+        <div className='zs-card'>
+          <div className='zs-card-head'>
+            <DetailHeadLeft>
+              <span className='zs-card-title'>
+                Hall of Fame — Top {hallOfFame.length} Best Individual Pickups (
+                {isVsPre ? 'Biggest Post-Pickup Surges' : 'Highest Pickup Value'})
+              </span>
+              <PeriodLegend>
+                League-wide best single waiver &amp; free-agent pickups over each
+                manager’s ownership period
+              </PeriodLegend>
+            </DetailHeadLeft>
+          </div>
+          <div className='zs-tbl-frame-inner'>
+            <table className='zs-dt'>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th className='l'>Picked Up Player</th>
+                  <th className='l'>Picked Up By</th>
+                  <th className='l'>Source</th>
+                  <th>GP</th>
+                  {PICKUP_STAT_COLS.map((col) => (
+                    <th key={col.key}>{col.label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {hallOfFame.map((mv, idx) => {
+                  const st = mv[pickupField] || {};
+                  return (
+                    <tr key={`hof-${mv.teamId}-${mv.playerId}-${mv.addDate}-${idx}`}>
+                      <td style={{ background: NEUT_BG, fontWeight: 600 }}>
+                        {idx + 1}
+                      </td>
+                      <td className='l'>
+                        <MgrCell>
+                          <MgrName>{mv.playerName}</MgrName>
+                          <MgrSub className='num'>
+                            Stats:{' '}
+                            {fmtPeriod(
+                              mv.addDate,
+                              mv.addEndDate,
+                              mv.stillOwned,
+                              activeDataset.asOfDate
+                            )}
+                            {isVsPre ? ` · ${mv.preGp ?? 0} pre GP` : ''}
+                          </MgrSub>
+                        </MgrCell>
+                      </td>
+                      <td className='l'>
+                        <MgrCell>
+                          <MgrName>{mv.teamName}</MgrName>
+                          <MgrSub>{mv.managerName}</MgrSub>
+                        </MgrCell>
+                      </td>
+                      <td className='l'>
+                        <MgrCell>
+                          <MgrName>
+                            {mv.scoopedFromTeamName
+                              ? `Scooped: ${mv.scoopedFromTeamName}`
+                              : 'Free Agent / Waivers'}
+                          </MgrName>
+                          <MgrSub className='num'>
+                            {mv.scoopedFromTeamName
+                              ? `${mv.scoopedFromName} · dropped ${fmtShortDate(
+                                  mv.scoopedDropDate
+                                )}`
+                              : 'Undrafted / unrostered'}
+                          </MgrSub>
+                        </MgrCell>
+                      </td>
+                      <td style={{ background: NEUT_BG }}>
+                        {mv.totals?.gp ?? 0}
+                      </td>
+                      {PICKUP_STAT_COLS.map((col) => {
+                        const v = st[col.key];
+                        const [lo, hi] = hallOfFameRanges[col.key] || [0, 1];
+                        const bg = getHSLColor(v, lo, hi, col.inverse);
+                        const d =
+                          mode === 'avg' && col.avgDigits != null
+                            ? col.avgDigits
+                            : col.digits;
+                        const subDigits =
+                          col.avgDigits != null ? col.avgDigits : col.digits;
+                        return (
+                          <td
+                            key={col.key}
+                            style={{
+                              background: bg,
+                              fontWeight: col.bold ? 700 : undefined,
+                            }}
+                          >
+                            {isVsPre ? (
+                              <CellStack>
+                                <span>{fmtSigned(v, d, col.isPct)}</span>
+                                {mv.avg && mv.preAvg ? (
+                                  <SubCompare className='num'>
+                                    {fmtPlain(
+                                      mv.avg[col.key],
+                                      subDigits,
+                                      col.isPct
+                                    )}{' '}
+                                    vs{' '}
+                                    {fmtPlain(
+                                      mv.preAvg[col.key],
+                                      subDigits,
+                                      col.isPct
+                                    )}
+                                  </SubCompare>
+                                ) : null}
+                              </CellStack>
+                            ) : col.key === 'z' ? (
+                              fmtSigned(v, d, false)
+                            ) : (
+                              fmtPlain(v, d, col.isPct)
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       ) : null}
 
