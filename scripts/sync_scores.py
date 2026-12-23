@@ -652,14 +652,93 @@ def fetch_all_transactions(
     return all_txs
 
 
+def _compute_z_baseline(
+    daily_boxscores: dict[str, list[dict[str, Any]]]
+) -> dict[str, float]:
+    """Compute NBA-wide per-game mean/std across rotation games (mins >= 10) for 9-cat Z-scores."""
+    import math
+
+    rows: list[dict[str, Any]] = []
+    for day_rows in daily_boxscores.values():
+        for r in day_rows:
+            if (r.get("mins") or 0) >= 10:
+                rows.append(r)
+
+    if not rows:
+        return {}
+
+    n = len(rows)
+    counting_keys = ("pts", "rebs", "asts", "stls", "blks", "threes", "tos")
+    stats: dict[str, float] = {}
+
+    for k in counting_keys:
+        vals = [float(r.get(k, 0) or 0) for r in rows]
+        mean = sum(vals) / n
+        var = sum((v - mean) ** 2 for v in vals) / n
+        stats[f"mean_{k}"] = mean
+        stats[f"std_{k}"] = max(math.sqrt(var), 1e-6)
+
+    tot_fgm = sum(float(r.get("fgMade", 0) or 0) for r in rows)
+    tot_fga = sum(float(r.get("fgAtt", 0) or 0) for r in rows)
+    mean_fg_pct = tot_fgm / tot_fga if tot_fga > 0 else 0.46
+    fg_impacts = [
+        float(r.get("fgMade", 0) or 0) - mean_fg_pct * float(r.get("fgAtt", 0) or 0)
+        for r in rows
+    ]
+    fg_imp_mean = sum(fg_impacts) / n
+    fg_imp_std = max(
+        math.sqrt(sum((v - fg_imp_mean) ** 2 for v in fg_impacts) / n), 1e-6
+    )
+    stats["mean_fg_pct"] = mean_fg_pct
+    stats["std_fg_imp"] = fg_imp_std
+
+    tot_ftm = sum(float(r.get("ftMade", 0) or 0) for r in rows)
+    tot_fta = sum(float(r.get("ftAtt", 0) or 0) for r in rows)
+    mean_ft_pct = tot_ftm / tot_fta if tot_fta > 0 else 0.78
+    ft_impacts = [
+        float(r.get("ftMade", 0) or 0) - mean_ft_pct * float(r.get("ftAtt", 0) or 0)
+        for r in rows
+    ]
+    ft_imp_mean = sum(ft_impacts) / n
+    ft_imp_std = max(
+        math.sqrt(sum((v - ft_imp_mean) ** 2 for v in ft_impacts) / n), 1e-6
+    )
+    stats["mean_ft_pct"] = mean_ft_pct
+    stats["std_ft_imp"] = ft_imp_std
+
+    return stats
+
+
+def _row_z_score(row: dict[str, Any], base: dict[str, float]) -> float:
+    if not base:
+        return 0.0
+    z = 0.0
+    for k in ("pts", "rebs", "asts", "stls", "blks", "threes"):
+        z += (float(row.get(k, 0) or 0) - base[f"mean_{k}"]) / base[f"std_{k}"]
+    # Turnovers are inverse
+    z -= (float(row.get("tos", 0) or 0) - base["mean_tos"]) / base["std_tos"]
+    # Volume-weighted FG% and FT% impact
+    fg_imp = float(row.get("fgMade", 0) or 0) - base["mean_fg_pct"] * float(
+        row.get("fgAtt", 0) or 0
+    )
+    ft_imp = float(row.get("ftMade", 0) or 0) - base["mean_ft_pct"] * float(
+        row.get("ftAtt", 0) or 0
+    )
+    z += fg_imp / base["std_fg_imp"]
+    z += ft_imp / base["std_ft_imp"]
+    return z
+
+
 def _sum_player_boxscores(
     player_games: list[tuple[str, dict[str, Any]]],
     start_date: str,
     end_date: str,
+    z_base: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     gp = 0
     fgm = fga = ftm = fta = threes = pts = rebs = asts = stls = blks = tos = mins = 0
     gs_total = 0.0
+    z_total = 0.0
     for dt, row in player_games:
         if dt < start_date or dt > end_date:
             continue
@@ -677,6 +756,8 @@ def _sum_player_boxscores(
         tos += int(row.get("tos", 0) or 0)
         mins += int(row.get("mins", 0) or 0)
         gs_total += float(row.get("gs", 0.0) or 0.0)
+        if z_base:
+            z_total += _row_z_score(row, z_base)
 
     return {
         "gp": gp,
@@ -695,6 +776,7 @@ def _sum_player_boxscores(
         "blks": blks,
         "tos": tos,
         "gs": round(gs_total, 1),
+        "z": round(z_total, 2),
     }
 
 
@@ -705,7 +787,7 @@ def _per_game_stats(tot: dict[str, Any]) -> dict[str, Any]:
             "gp": 0, "mins": 0.0, "fgMade": 0.0, "fgAtt": 0.0, "fgPer": 0.0,
             "ftMade": 0.0, "ftAtt": 0.0, "ftPer": 0.0, "threes": 0.0,
             "pts": 0.0, "rebs": 0.0, "asts": 0.0, "stls": 0.0,
-            "blks": 0.0, "tos": 0.0, "gs": 0.0,
+            "blks": 0.0, "tos": 0.0, "gs": 0.0, "z": 0.0,
         }
     return {
         "gp": gp,
@@ -724,6 +806,7 @@ def _per_game_stats(tot: dict[str, Any]) -> dict[str, Any]:
         "blks": round(tot["blks"] / gp, 2),
         "tos": round(tot["tos"] / gp, 2),
         "gs": round(tot["gs"] / gp, 1),
+        "z": round(tot.get("z", 0.0) / gp, 2),
     }
 
 
@@ -745,6 +828,7 @@ def _diff_stats(dropped: dict[str, Any], added: dict[str, Any]) -> dict[str, Any
         "blks": round(dropped["blks"] - added["blks"], 2),
         "tos": round(dropped["tos"] - added["tos"], 2),
         "gs": round(dropped["gs"] - added["gs"], 1),
+        "z": round(dropped.get("z", 0.0) - added.get("z", 0.0), 2),
     }
 
 
@@ -758,6 +842,7 @@ def build_unluckiest_drops(
         return {"managers": [], "totalMoves": 0}
 
     latest_date = max(daily_boxscores.keys())
+    z_base = _compute_z_baseline(daily_boxscores)
     team_by_id = {t["teamId"]: t for t in teams}
     drafted_by_team: dict[tuple[int, str], bool] = {
         (int(r.get("teamId", 0)), str(r.get("playerId", ""))): True
@@ -843,15 +928,15 @@ def build_unluckiest_drops(
                         break
 
             dropped_totals = _sum_player_boxscores(
-                games_by_norm.get(dnorm, []), pickup_date, pickup_end_date
+                games_by_norm.get(dnorm, []), pickup_date, pickup_end_date, z_base
             )
             if added_p:
                 anorm = normalize_name(added_p["playerName"])
                 added_totals = _sum_player_boxscores(
-                    games_by_norm.get(anorm, []), drop_date, added_end_date
+                    games_by_norm.get(anorm, []), drop_date, added_end_date, z_base
                 )
             else:
-                added_totals = _sum_player_boxscores([], drop_date, drop_date)
+                added_totals = _sum_player_boxscores([], drop_date, drop_date, z_base)
 
             dropped_avg = _per_game_stats(dropped_totals)
             added_avg = _per_game_stats(added_totals)
@@ -889,16 +974,18 @@ def build_unluckiest_drops(
     for t in teams:
         tid = t["teamId"]
         m_moves = moves_by_team.get(tid, [])
-        m_moves.sort(key=lambda m: m["diffTotals"]["gs"], reverse=True)
+        m_moves.sort(key=lambda m: m["diffTotals"]["z"], reverse=True)
         total_moves += len(m_moves)
 
         def _agg(field: str) -> dict[str, Any]:
             keys = ("gp", "mins", "fgMade", "fgAtt", "ftMade", "ftAtt", "threes", "pts", "rebs", "asts", "stls", "blks", "tos")
             sums = {k: sum(m[field][k] for m in m_moves) for k in keys}
             gs_s = round(sum(m[field]["gs"] for m in m_moves), 1)
+            z_s = round(sum(m[field].get("z", 0.0) for m in m_moves), 2)
             sums["fgPer"] = round(sums["fgMade"] / sums["fgAtt"], 4) if sums["fgAtt"] > 0 else 0.0
             sums["ftPer"] = round(sums["ftMade"] / sums["ftAtt"], 4) if sums["ftAtt"] > 0 else 0.0
             sums["gs"] = gs_s
+            sums["z"] = z_s
             return sums
 
         agg_dropped = _agg("droppedTotals")
@@ -922,7 +1009,7 @@ def build_unluckiest_drops(
             }
         )
 
-    managers_out.sort(key=lambda m: m["diffTotals"]["gs"], reverse=True)
+    managers_out.sort(key=lambda m: m["diffTotals"]["z"], reverse=True)
     return {
         "managers": managers_out,
         "totalMoves": total_moves,

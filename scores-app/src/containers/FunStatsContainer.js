@@ -14,7 +14,7 @@ const STAT_COLS = [
   { key: 'blks', label: 'BLK', digits: 0, avgDigits: 1, inverseDiff: true },
   { key: 'tos', label: 'TO', digits: 0, avgDigits: 1, inverseDiff: false },
   { key: 'pts', label: 'PTS', digits: 0, avgDigits: 1, inverseDiff: true },
-  { key: 'gs', label: 'Net GS', digits: 1, avgDigits: 1, inverseDiff: true, bold: true },
+  { key: 'z', label: 'Net Z', digits: 1, avgDigits: 2, inverseDiff: true, bold: true },
 ];
 
 function fmtShortDate(iso) {
@@ -53,7 +53,7 @@ function FunStatsContainer({ data }) {
   const rawManagers = useMemo(() => unluckiest?.managers || [], [unluckiest]);
 
   const [mode, setMode] = useState('totals'); // 'totals' | 'avg'
-  const [sortKey, setSortKey] = useState('gs');
+  const [sortKey, setSortKey] = useState('z');
   const [sortDesc, setSortDesc] = useState(true);
   const [selectedTeamId, setSelectedTeamId] = useState(
     () => rawManagers[0]?.teamId ?? null
@@ -123,7 +123,7 @@ function FunStatsContainer({ data }) {
   };
 
   const infoText =
-    'Ranks managers by the stat differential between players they dropped (who were later picked up by another manager) and the replacement players they added in those moves (Dropped − Added). Higher positive Net GS (red) = unluckier drops. Click any manager row to inspect their individual player-by-player differentials.';
+    'Ranks managers by the 9-cat Z-score differential (Net Z) between players they dropped (who were later picked up by another manager) and the replacement players they added in those moves (Dropped − Added). All 9 categories (volume-weighted FG%/FT%, 3PM, PTS, REB, AST, STL, BLK, −TO) are weighted equally. Higher positive Net Z (red) = unluckier drops. Click any manager row to inspect their individual player-by-player differentials.';
 
   if (!unluckiest || rawManagers.length === 0) {
     return (
@@ -330,7 +330,7 @@ function FunStatsContainer({ data }) {
                   {[...selectedManager.moves]
                     .sort(
                       (a, b) =>
-                        (b[diffField]?.gs ?? 0) - (a[diffField]?.gs ?? 0)
+                        (b[diffField]?.z ?? 0) - (a[diffField]?.z ?? 0)
                     )
                     .map((mv, i) => {
                       const diff = mv[diffField] || {};
