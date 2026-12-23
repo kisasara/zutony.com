@@ -1017,6 +1017,132 @@ def build_unluckiest_drops(
     }
 
 
+def build_luckiest_pickups(
+    transactions: list[dict[str, Any]],
+    daily_boxscores: dict[str, list[dict[str, Any]]],
+    teams: list[dict[str, Any]],
+) -> dict[str, Any]:
+    if not daily_boxscores:
+        return {"managers": [], "totalMoves": 0}
+
+    latest_date = max(daily_boxscores.keys())
+    z_base = _compute_z_baseline(daily_boxscores)
+    team_by_id = {t["teamId"]: t for t in teams}
+
+    games_by_norm: dict[str, list[tuple[str, dict[str, Any]]]] = {}
+    for dt in sorted(daily_boxscores.keys()):
+        for row in daily_boxscores[dt]:
+            norm = normalize_name(row.get("fullName", ""))
+            if norm:
+                games_by_norm.setdefault(norm, []).append((dt, row))
+
+    moves_by_team: dict[int, list[dict[str, Any]]] = {t["teamId"]: [] for t in teams}
+
+    for idx, tx in enumerate(transactions):
+        if not tx.get("added"):
+            continue
+        add_team_id = tx["teamId"]
+        add_date = tx["date"]
+        dropped_list = tx.get("dropped") or []
+
+        for a_idx, added_p in enumerate(tx["added"]):
+            apid = added_p["playerId"]
+            aname = added_p["playerName"]
+            anorm = normalize_name(aname)
+            dropped_for = dropped_list[a_idx] if a_idx < len(dropped_list) else None
+
+            # Find when add_team_id dropped this player (or latest_date if still owned)
+            add_end_date = latest_date
+            for k in range(idx + 1, len(transactions)):
+                cand = transactions[k]
+                if cand["teamId"] == add_team_id and any(
+                    p["playerId"] == apid for p in cand.get("dropped") or []
+                ):
+                    add_end_date = cand["date"]
+                    break
+
+            # Check if another manager had previously dropped this player
+            scooped_from_team_id = None
+            scooped_drop_date = None
+            for prev_idx in range(idx - 1, -1, -1):
+                prev_tx = transactions[prev_idx]
+                if any(p["playerId"] == apid for p in prev_tx.get("dropped") or []):
+                    if prev_tx["teamId"] != add_team_id:
+                        scooped_from_team_id = prev_tx["teamId"]
+                        scooped_drop_date = prev_tx["date"]
+                    break
+
+            totals = _sum_player_boxscores(
+                games_by_norm.get(anorm, []), add_date, add_end_date, z_base
+            )
+            avg = _per_game_stats(totals)
+            scooped_team = (
+                team_by_id.get(scooped_from_team_id, {})
+                if scooped_from_team_id is not None
+                else {}
+            )
+
+            move_entry = {
+                "addDate": add_date,
+                "addEndDate": add_end_date,
+                "stillOwned": add_end_date == latest_date,
+                "playerId": apid,
+                "playerName": aname,
+                "droppedForName": dropped_for["playerName"] if dropped_for else None,
+                "scoopedFromTeamId": scooped_from_team_id,
+                "scoopedFromTeamName": scooped_team.get("fullTeamName", ""),
+                "scoopedFromName": scooped_team.get("firstName", ""),
+                "scoopedDropDate": scooped_drop_date,
+                "totals": totals,
+                "avg": avg,
+            }
+            moves_by_team.setdefault(add_team_id, []).append(move_entry)
+
+    managers_out: list[dict[str, Any]] = []
+    total_moves = 0
+
+    for t in teams:
+        tid = t["teamId"]
+        m_moves = moves_by_team.get(tid, [])
+        m_moves.sort(key=lambda m: m["totals"]["z"], reverse=True)
+        total_moves += len(m_moves)
+
+        keys = ("gp", "mins", "fgMade", "fgAtt", "ftMade", "ftAtt", "threes", "pts", "rebs", "asts", "stls", "blks", "tos")
+        agg_totals = {k: sum(m["totals"][k] for m in m_moves) for k in keys}
+        agg_totals["fgPer"] = (
+            round(agg_totals["fgMade"] / agg_totals["fgAtt"], 4)
+            if agg_totals["fgAtt"] > 0
+            else 0.0
+        )
+        agg_totals["ftPer"] = (
+            round(agg_totals["ftMade"] / agg_totals["ftAtt"], 4)
+            if agg_totals["ftAtt"] > 0
+            else 0.0
+        )
+        agg_totals["gs"] = round(sum(m["totals"]["gs"] for m in m_moves), 1)
+        agg_totals["z"] = round(sum(m["totals"]["z"] for m in m_moves), 2)
+        agg_avg = _per_game_stats(agg_totals)
+
+        managers_out.append(
+            {
+                "teamId": tid,
+                "fullTeamName": t["fullTeamName"],
+                "firstName": t["firstName"],
+                "pickupsCount": len(m_moves),
+                "totals": agg_totals,
+                "avg": agg_avg,
+                "moves": m_moves,
+            }
+        )
+
+    managers_out.sort(key=lambda m: m["totals"]["z"], reverse=True)
+    return {
+        "managers": managers_out,
+        "totalMoves": total_moves,
+        "asOfDate": latest_date,
+    }
+
+
 # ---------------------------------------------------------------------------
 # ESPN Public NBA Stats & Schedule
 # ---------------------------------------------------------------------------
@@ -1697,13 +1823,15 @@ def main() -> int:
     unluckiest_drops = build_unluckiest_drops(
         transactions, daily_boxscores, teams, draft_rows
     )
+    luckiest_pickups = build_luckiest_pickups(transactions, daily_boxscores, teams)
     print(
-        f"Computed Unluckiest Drops: {unluckiest_drops['totalMoves']} picked-up drops "
-        f"across {len(unluckiest_drops['managers'])} managers."
+        f"Computed Unluckiest Drops ({unluckiest_drops['totalMoves']} moves) and "
+        f"Luckiest Pickups ({luckiest_pickups['totalMoves']} moves)."
     )
 
     league_payload["funStats"] = {
         "unluckiestDrops": unluckiest_drops,
+        "luckiestPickups": luckiest_pickups,
     }
     # Prune any mislabeled future messageboard date beyond latest_game_date if no games played
     max_box_date = max(daily_boxscores.keys()) if daily_boxscores else latest_game_date

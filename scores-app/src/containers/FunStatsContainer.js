@@ -17,6 +17,19 @@ const STAT_COLS = [
   { key: 'z', label: 'Net Z', digits: 1, avgDigits: 2, inverseDiff: true, bold: true },
 ];
 
+const PICKUP_STAT_COLS = [
+  { key: 'fgPer', label: 'FG%', digits: 3, isPct: true, inverse: false },
+  { key: 'ftPer', label: 'FT%', digits: 3, isPct: true, inverse: false },
+  { key: 'threes', label: '3PM', digits: 0, avgDigits: 1, inverse: false },
+  { key: 'rebs', label: 'REB', digits: 0, avgDigits: 1, inverse: false },
+  { key: 'asts', label: 'AST', digits: 0, avgDigits: 1, inverse: false },
+  { key: 'stls', label: 'STL', digits: 0, avgDigits: 1, inverse: false },
+  { key: 'blks', label: 'BLK', digits: 0, avgDigits: 1, inverse: false },
+  { key: 'tos', label: 'TO', digits: 0, avgDigits: 1, inverse: true },
+  { key: 'pts', label: 'PTS', digits: 0, avgDigits: 1, inverse: false },
+  { key: 'z', label: 'Pickup Z', digits: 1, avgDigits: 2, inverse: false, bold: true },
+];
+
 function fmtShortDate(iso) {
   if (!iso || iso.length < 10) return '';
   const m = parseInt(iso.slice(5, 7), 10);
@@ -50,50 +63,81 @@ function fmtPlain(val, digits = 0, isPct = false) {
 
 function FunStatsContainer({ data }) {
   const unluckiest = data?.funStats?.unluckiestDrops;
-  const rawManagers = useMemo(() => unluckiest?.managers || [], [unluckiest]);
+  const luckiest = data?.funStats?.luckiestPickups;
+  const rawDropManagers = useMemo(() => unluckiest?.managers || [], [unluckiest]);
+  const rawPickupManagers = useMemo(() => luckiest?.managers || [], [luckiest]);
 
+  const [activeStat, setActiveStat] = useState('unluckiestDrops'); // 'unluckiestDrops' | 'luckiestPickups'
   const [mode, setMode] = useState('totals'); // 'totals' | 'avg'
   const [sortKey, setSortKey] = useState('z');
   const [sortDesc, setSortDesc] = useState(true);
-  const [selectedTeamId, setSelectedTeamId] = useState(
-    () => rawManagers[0]?.teamId ?? null
+  const [selectedDropTeamId, setSelectedDropTeamId] = useState(
+    () => rawDropManagers[0]?.teamId ?? null
   );
+  const [selectedPickupTeamId, setSelectedPickupTeamId] = useState(
+    () => rawPickupManagers[0]?.teamId ?? null
+  );
+
+  const isPickups = activeStat === 'luckiestPickups';
+  const rawManagers = isPickups ? rawPickupManagers : rawDropManagers;
+  const selectedTeamId = isPickups ? selectedPickupTeamId : selectedDropTeamId;
+  const setSelectedTeamId = isPickups
+    ? setSelectedPickupTeamId
+    : setSelectedDropTeamId;
 
   const diffField = mode === 'totals' ? 'diffTotals' : 'diffAvg';
   const dropField = mode === 'totals' ? 'droppedTotals' : 'droppedAvg';
   const addField = mode === 'totals' ? 'addedTotals' : 'addedAvg';
+  const pickupField = mode === 'totals' ? 'totals' : 'avg';
+
+  const activeCols = isPickups ? PICKUP_STAT_COLS : STAT_COLS;
 
   const sortedManagers = useMemo(() => {
     const arr = [...rawManagers];
+    const statBucket = isPickups ? pickupField : diffField;
     arr.sort((a, b) => {
       const av =
-        sortKey === 'dropsCount'
-          ? a.dropsCount
+        sortKey === 'count'
+          ? isPickups
+            ? a.pickupsCount
+            : a.dropsCount
           : sortKey === 'gp'
-          ? a[diffField]?.gp ?? 0
-          : a[diffField]?.[sortKey] ?? 0;
+          ? a[statBucket]?.gp ?? 0
+          : a[statBucket]?.[sortKey] ?? 0;
       const bv =
-        sortKey === 'dropsCount'
-          ? b.dropsCount
+        sortKey === 'count'
+          ? isPickups
+            ? b.pickupsCount
+            : b.dropsCount
           : sortKey === 'gp'
-          ? b[diffField]?.gp ?? 0
-          : b[diffField]?.[sortKey] ?? 0;
+          ? b[statBucket]?.gp ?? 0
+          : b[statBucket]?.[sortKey] ?? 0;
       return sortDesc ? bv - av : av - bv;
     });
     return arr;
-  }, [rawManagers, sortKey, sortDesc, diffField]);
+  }, [rawManagers, sortKey, sortDesc, diffField, pickupField, isPickups]);
 
   const managerRanges = useMemo(() => {
     const map = {};
-    STAT_COLS.forEach((col) => {
-      const maxAbs = Math.max(
-        ...rawManagers.map((m) => Math.abs(m[diffField]?.[col.key] || 0)),
-        0.001
-      );
-      map[col.key] = [-maxAbs, maxAbs];
+    const statBucket = isPickups ? pickupField : diffField;
+    activeCols.forEach((col) => {
+      if (isPickups) {
+        const vals = rawManagers
+          .filter((m) => (m.pickupsCount || 0) > 0)
+          .map((m) => m[statBucket]?.[col.key] ?? 0);
+        const lo = vals.length ? Math.min(...vals) : 0;
+        const hi = vals.length ? Math.max(...vals) : 1;
+        map[col.key] = lo === hi ? [lo - 1, hi + 1] : [lo, hi];
+      } else {
+        const maxAbs = Math.max(
+          ...rawManagers.map((m) => Math.abs(m[statBucket]?.[col.key] || 0)),
+          0.001
+        );
+        map[col.key] = [-maxAbs, maxAbs];
+      }
     });
     return map;
-  }, [rawManagers, diffField]);
+  }, [rawManagers, diffField, pickupField, isPickups, activeCols]);
 
   const selectedManager = useMemo(() => {
     if (!selectedTeamId) return null;
@@ -103,15 +147,23 @@ function FunStatsContainer({ data }) {
   const moveRanges = useMemo(() => {
     const map = {};
     const moves = selectedManager?.moves || [];
-    STAT_COLS.forEach((col) => {
-      const maxAbs = Math.max(
-        ...moves.map((mv) => Math.abs(mv[diffField]?.[col.key] || 0)),
-        0.001
-      );
-      map[col.key] = [-maxAbs, maxAbs];
+    const statBucket = isPickups ? pickupField : diffField;
+    activeCols.forEach((col) => {
+      if (isPickups) {
+        const vals = moves.map((mv) => mv[statBucket]?.[col.key] ?? 0);
+        const lo = vals.length ? Math.min(...vals) : 0;
+        const hi = vals.length ? Math.max(...vals) : 1;
+        map[col.key] = lo === hi ? [lo - 1, hi + 1] : [lo, hi];
+      } else {
+        const maxAbs = Math.max(
+          ...moves.map((mv) => Math.abs(mv[statBucket]?.[col.key] || 0)),
+          0.001
+        );
+        map[col.key] = [-maxAbs, maxAbs];
+      }
     });
     return map;
-  }, [selectedManager, diffField]);
+  }, [selectedManager, diffField, pickupField, isPickups, activeCols]);
 
   const handleSort = (key) => {
     if (sortKey === key) {
@@ -122,10 +174,21 @@ function FunStatsContainer({ data }) {
     }
   };
 
-  const infoText =
+  const handleSelectStatTab = (tab) => {
+    setActiveStat(tab);
+    setSortKey('z');
+    setSortDesc(true);
+  };
+
+  const dropInfoText =
     'Ranks managers by the 9-cat Z-score differential (Net Z) between players they dropped (who were later picked up by another manager) and the replacement players they added in those moves (Dropped − Added). All 9 categories (volume-weighted FG%/FT%, 3PM, PTS, REB, AST, STL, BLK, −TO) are weighted equally. Higher positive Net Z (red) = unluckier drops. Click any manager row to inspect their individual player-by-player differentials.';
 
-  if (!unluckiest || rawManagers.length === 0) {
+  const pickupInfoText =
+    'Ranks managers by the total 9-cat Z-score (Pickup Z) produced by all waiver/free-agent players they added while rostered by them. Includes both undrafted free-agent gems and players scooped from other managers’ drops. Higher positive Pickup Z (green) = luckiest / best waiver pickups. Click any manager row to inspect every pickup.';
+
+  const activeDataset = isPickups ? luckiest : unluckiest;
+
+  if (!activeDataset || rawManagers.length === 0) {
     return (
       <EmptyCard className='zs-card'>
         No transaction history data has been synced yet. Run{' '}
@@ -136,20 +199,38 @@ function FunStatsContainer({ data }) {
 
   return (
     <Stack>
-      {/* Fun Stats Category Bar (extensible for future fun stats) */}
+      {/* Fun Stats Category Bar */}
       <StatPillBar>
-        <StatPill type='button' $active>
+        <StatPill
+          type='button'
+          $active={!isPickups}
+          onClick={() => handleSelectStatTab('unluckiestDrops')}
+        >
           Unluckiest Drops
+        </StatPill>
+        <StatPill
+          type='button'
+          $active={isPickups}
+          onClick={() => handleSelectStatTab('luckiestPickups')}
+        >
+          Luckiest Pickups
         </StatPill>
       </StatPillBar>
 
       {/* Controls & Header */}
       <HeaderPanel className='zs-panel'>
         <HeaderLeft>
-          <TooltipHeader title='Unluckiest Drops' info={infoText} inline />
+          <TooltipHeader
+            title={isPickups ? 'Luckiest Pickups' : 'Unluckiest Drops'}
+            info={isPickups ? pickupInfoText : dropInfoText}
+            inline
+          />
           <MetaBadge className='num'>
-            {unluckiest.totalMoves} picked-up drops
-            {unluckiest.asOfDate ? ` · thru ${fmtShortDate(unluckiest.asOfDate)}` : ''}
+            {activeDataset.totalMoves}{' '}
+            {isPickups ? 'waiver/FA pickups' : 'picked-up drops'}
+            {activeDataset.asOfDate
+              ? ` · thru ${fmtShortDate(activeDataset.asOfDate)}`
+              : ''}
           </MetaBadge>
         </HeaderLeft>
 
@@ -177,10 +258,18 @@ function FunStatsContainer({ data }) {
       <div className='zs-card'>
         <div className='zs-card-head'>
           <span className='zs-card-title'>
-            Manager Rankings — Dropped vs. Replacement Differential (
-            {mode === 'totals' ? 'Totals' : 'Per-Game Avg'})
+            {isPickups
+              ? `Manager Rankings — Waiver & Free Agent Production (${
+                  mode === 'totals' ? 'Totals' : 'Per-Game Avg'
+                })`
+              : `Manager Rankings — Dropped vs. Replacement Differential (${
+                  mode === 'totals' ? 'Totals' : 'Per-Game Avg'
+                })`}
           </span>
-          <HintText>Click any manager to view individual drops</HintText>
+          <HintText>
+            Click any manager to view individual{' '}
+            {isPickups ? 'pickups' : 'drops'}
+          </HintText>
         </div>
         <div className='zs-tbl-frame-inner'>
           <table className='zs-dt'>
@@ -188,16 +277,14 @@ function FunStatsContainer({ data }) {
               <tr>
                 <th>#</th>
                 <th className='l'>Manager</th>
-                <th
-                  className='sortable'
-                  onClick={() => handleSort('dropsCount')}
-                >
-                  Drops{sortKey === 'dropsCount' ? (sortDesc ? ' ▼' : ' ▲') : ''}
+                <th className='sortable' onClick={() => handleSort('count')}>
+                  {isPickups ? 'Adds' : 'Drops'}
+                  {sortKey === 'count' ? (sortDesc ? ' ▼' : ' ▲') : ''}
                 </th>
                 <th className='sortable' onClick={() => handleSort('gp')}>
                   GP{sortKey === 'gp' ? (sortDesc ? ' ▼' : ' ▲') : ''}
                 </th>
-                {STAT_COLS.map((col) => (
+                {activeCols.map((col) => (
                   <th
                     key={col.key}
                     className='sortable'
@@ -212,10 +299,67 @@ function FunStatsContainer({ data }) {
             <tbody>
               {sortedManagers.map((mgr, idx) => {
                 const isSelected = mgr.teamId === selectedTeamId;
+                const rowBg = isSelected ? 'var(--dt-sel-bg)' : undefined;
+
+                if (isPickups) {
+                  const st = mgr[pickupField] || {};
+                  return (
+                    <tr
+                      key={mgr.teamId}
+                      className='clickable'
+                      onClick={() =>
+                        setSelectedTeamId((prev) =>
+                          prev === mgr.teamId ? null : mgr.teamId
+                        )
+                      }
+                    >
+                      <td style={{ background: rowBg || NEUT_BG, fontWeight: 600 }}>
+                        {idx + 1}
+                      </td>
+                      <td className='l' style={{ background: rowBg }}>
+                        <MgrCell>
+                          <MgrName>{mgr.fullTeamName}</MgrName>
+                          <MgrSub>{mgr.firstName}</MgrSub>
+                        </MgrCell>
+                      </td>
+                      <td style={{ background: rowBg || NEUT_BG }}>
+                        {mgr.pickupsCount}
+                      </td>
+                      <td style={{ background: rowBg || NEUT_BG }}>
+                        {st.gp ?? 0}
+                      </td>
+                      {PICKUP_STAT_COLS.map((col) => {
+                        const v = st[col.key];
+                        const [lo, hi] = managerRanges[col.key] || [0, 1];
+                        const bg =
+                          mgr.pickupsCount === 0
+                            ? NEUT_BG
+                            : getHSLColor(v, lo, hi, col.inverse);
+                        const d =
+                          mode === 'avg' && col.avgDigits != null
+                            ? col.avgDigits
+                            : col.digits;
+                        return (
+                          <td
+                            key={col.key}
+                            style={{
+                              background: bg,
+                              fontWeight: col.bold ? 700 : undefined,
+                            }}
+                          >
+                            {col.key === 'z'
+                              ? fmtSigned(v, d, false)
+                              : fmtPlain(v, d, col.isPct)}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                }
+
                 const diff = mgr[diffField] || {};
                 const dropped = mgr[dropField] || {};
                 const added = mgr[addField] || {};
-                const rowBg = isSelected ? 'var(--dt-sel-bg)' : undefined;
 
                 return (
                   <tr
@@ -284,18 +428,21 @@ function FunStatsContainer({ data }) {
         </div>
       </div>
 
-      {/* Selected Manager's Player-Stats-Differential Table */}
+      {/* Selected Manager's Drill-Down Table */}
       {selectedManager ? (
         <div className='zs-card'>
           <div className='zs-card-head'>
             <DetailHeadLeft>
               <span className='zs-card-title'>
                 {selectedManager.fullTeamName} ({selectedManager.firstName}) —{' '}
-                Player Drop Differentials ({selectedManager.dropsCount} moves)
+                {isPickups
+                  ? `Waiver & FA Pickups (${selectedManager.pickupsCount} adds)`
+                  : `Player Drop Differentials (${selectedManager.dropsCount} moves)`}
               </span>
               <PeriodLegend>
-                Stats calculated over each manager’s ownership period (Pickup →
-                Drop/Now)
+                {isPickups
+                  ? 'Stats calculated over each picked-up player’s ownership period (Add → Drop/Now)'
+                  : 'Stats calculated over each manager’s ownership period (Pickup → Drop/Now)'}
               </PeriodLegend>
             </DetailHeadLeft>
             <CloseBtn
@@ -309,9 +456,98 @@ function FunStatsContainer({ data }) {
 
           {selectedManager.moves.length === 0 ? (
             <EmptyNote>
-              None of {selectedManager.firstName}’s drops have been picked up by
-              another manager this season.
+              {isPickups
+                ? `${selectedManager.firstName} has not made any waiver or free-agent pickups this season.`
+                : `None of ${selectedManager.firstName}’s drops have been picked up by another manager this season.`}
             </EmptyNote>
+          ) : isPickups ? (
+            <div className='zs-tbl-frame-inner'>
+              <table className='zs-dt'>
+                <thead>
+                  <tr>
+                    <th className='l'>Picked Up Player</th>
+                    <th className='l'>Source</th>
+                    <th className='l'>Dropped For</th>
+                    <th>GP</th>
+                    {PICKUP_STAT_COLS.map((col) => (
+                      <th key={col.key}>{col.label}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...selectedManager.moves]
+                    .sort(
+                      (a, b) =>
+                        (b[pickupField]?.z ?? 0) - (a[pickupField]?.z ?? 0)
+                    )
+                    .map((mv, i) => {
+                      const st = mv[pickupField] || {};
+                      return (
+                        <tr key={`${mv.addDate}-${mv.playerId}-${i}`}>
+                          <td className='l'>
+                            <MgrCell>
+                              <MgrName>{mv.playerName}</MgrName>
+                              <MgrSub className='num'>
+                                Stats:{' '}
+                                {fmtPeriod(
+                                  mv.addDate,
+                                  mv.addEndDate,
+                                  mv.stillOwned,
+                                  activeDataset.asOfDate
+                                )}
+                              </MgrSub>
+                            </MgrCell>
+                          </td>
+                          <td className='l'>
+                            <MgrCell>
+                              <MgrName>
+                                {mv.scoopedFromTeamName
+                                  ? `Scooped: ${mv.scoopedFromTeamName}`
+                                  : 'Free Agent / Waivers'}
+                              </MgrName>
+                              <MgrSub className='num'>
+                                {mv.scoopedFromTeamName
+                                  ? `${mv.scoopedFromName} · dropped ${fmtShortDate(
+                                      mv.scoopedDropDate
+                                    )}`
+                                  : 'Undrafted / unrostered'}
+                              </MgrSub>
+                            </MgrCell>
+                          </td>
+                          <td className='l'>
+                            <MgrCell>
+                              <MgrName>{mv.droppedForName || 'Open slot'}</MgrName>
+                            </MgrCell>
+                          </td>
+                          <td style={{ background: NEUT_BG }}>{st.gp ?? 0}</td>
+                          {PICKUP_STAT_COLS.map((col) => {
+                            const v = st[col.key];
+                            const [lo, hi] = moveRanges[col.key] || [0, 1];
+                            const bg = getHSLColor(v, lo, hi, col.inverse);
+                            const d =
+                              mode === 'avg' && col.avgDigits != null
+                                ? col.avgDigits
+                                : col.digits;
+                            return (
+                              <td
+                                key={col.key}
+                                style={{
+                                  background: bg,
+                                  fontWeight: col.bold ? 700 : undefined,
+                                }}
+                              >
+                                {col.key === 'z'
+                                  ? fmtSigned(v, d, false)
+                                  : fmtPlain(v, d, col.isPct)}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            </div>
           ) : (
             <div className='zs-tbl-frame-inner'>
               <table className='zs-dt'>
