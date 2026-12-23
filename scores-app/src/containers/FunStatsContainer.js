@@ -669,73 +669,122 @@ function FunStatsContainer({ data }) {
           {!isPickups ? (
             <>
               <ModeSwitch role='group' aria-label='Drop comparison basis'>
-                <ModeBtn
-                  type='button'
-                  $active={isDropVsPre}
-                  onClick={() => handleDropBasisChange('vsPre')}
-                >
-                  vs Pre-Drop
-                </ModeBtn>
-                <ModeBtn
-                  type='button'
-                  $active={isDropRaw}
-                  onClick={() => handleDropBasisChange('raw')}
-                >
-                  Raw Stats
-                </ModeBtn>
+                <TipWrap>
+                  <ModeBtn
+                    type='button'
+                    $active={isDropVsPre}
+                    onClick={() => handleDropBasisChange('vsPre')}
+                  >
+                    vs Pre-Drop
+                  </ModeBtn>
+                  <TipBubble role='tooltip'>
+                    Post-drop pace minus pre-drop pace — measures how much a
+                    player broke out after you dropped them.
+                  </TipBubble>
+                </TipWrap>
+                <TipWrap>
+                  <ModeBtn
+                    type='button'
+                    $active={isDropRaw}
+                    onClick={() => handleDropBasisChange('raw')}
+                  >
+                    Raw Stats
+                  </ModeBtn>
+                  <TipBubble role='tooltip'>
+                    Actual rest-of-season stats produced after you dropped them
+                    (without subtracting pre-drop pace).
+                  </TipBubble>
+                </TipWrap>
               </ModeSwitch>
-              <ToggleLabel title='Excludes 1–6 day streamers and players with fewer than 5 post-drop games'>
-                <input
-                  type='checkbox'
-                  checked={realDropsOnly}
-                  onChange={(e) => setRealDropsOnly(e.target.checked)}
-                />
-                Real Drops Only (7d+ / 5+ GP)
-              </ToggleLabel>
+              <TipWrap>
+                <ToggleLabel>
+                  <input
+                    type='checkbox'
+                    checked={realDropsOnly}
+                    onChange={(e) => setRealDropsOnly(e.target.checked)}
+                  />
+                  Real Drops Only (7d+ / 5+ GP)
+                </ToggleLabel>
+                <TipBubble role='tooltip'>
+                  Only counts players you drafted or held 7+ days with 5+ games
+                  played after the drop. Uncheck to include short-term
+                  streamers.
+                </TipBubble>
+              </TipWrap>
             </>
           ) : (
             <>
               <ModeSwitch role='group' aria-label='Pickup comparison basis'>
-                <ModeBtn
-                  type='button'
-                  $active={isPickupVsPre}
-                  onClick={() => setPickupBasis('vsPre')}
-                >
-                  vs Pre-Pickup
-                </ModeBtn>
-                <ModeBtn
-                  type='button'
-                  $active={!isPickupVsPre}
-                  onClick={() => setPickupBasis('raw')}
-                >
-                  Raw Stats
-                </ModeBtn>
+                <TipWrap>
+                  <ModeBtn
+                    type='button'
+                    $active={isPickupVsPre}
+                    onClick={() => setPickupBasis('vsPre')}
+                  >
+                    vs Pre-Pickup
+                  </ModeBtn>
+                  <TipBubble role='tooltip'>
+                    Pace on your roster minus pre-pickup season pace — measures
+                    how much a pickup surged after you added them.
+                  </TipBubble>
+                </TipWrap>
+                <TipWrap>
+                  <ModeBtn
+                    type='button'
+                    $active={!isPickupVsPre}
+                    onClick={() => setPickupBasis('raw')}
+                  >
+                    Raw Stats
+                  </ModeBtn>
+                  <TipBubble role='tooltip'>
+                    Actual stats produced while on your roster after you picked
+                    them up.
+                  </TipBubble>
+                </TipWrap>
               </ModeSwitch>
-              <ToggleLabel title='Excludes 1–6 day streamers and pickups with fewer than 5 games played on your roster'>
-                <input
-                  type='checkbox'
-                  checked={realPickupsOnly}
-                  onChange={(e) => setRealPickupsOnly(e.target.checked)}
-                />
-                Real Pickups Only (7d+ / 5+ GP)
-              </ToggleLabel>
+              <TipWrap>
+                <ToggleLabel>
+                  <input
+                    type='checkbox'
+                    checked={realPickupsOnly}
+                    onChange={(e) => setRealPickupsOnly(e.target.checked)}
+                  />
+                  Real Pickups Only (7d+ / 5+ GP)
+                </ToggleLabel>
+                <TipBubble role='tooltip'>
+                  Only counts pickups held 7+ days with 5+ games played on your
+                  roster. Uncheck to include short-term streamers.
+                </TipBubble>
+              </TipWrap>
             </>
           )}
           <ModeSwitch role='group' aria-label='Per-game average or totals'>
-            <ModeBtn
-              type='button'
-              $active={mode === 'avg'}
-              onClick={() => setMode('avg')}
-            >
-              Per-Game Avg
-            </ModeBtn>
-            <ModeBtn
-              type='button'
-              $active={mode === 'totals'}
-              onClick={() => setMode('totals')}
-            >
-              Totals
-            </ModeBtn>
+            <TipWrap>
+              <ModeBtn
+                type='button'
+                $active={mode === 'avg'}
+                onClick={() => setMode('avg')}
+              >
+                Per-Game Avg
+              </ModeBtn>
+              <TipBubble role='tooltip' $align='right'>
+                Per-game averages (or per-game diff) so players with different
+                game counts compare fairly.
+              </TipBubble>
+            </TipWrap>
+            <TipWrap>
+              <ModeBtn
+                type='button'
+                $active={mode === 'totals'}
+                onClick={() => setMode('totals')}
+              >
+                Totals
+              </ModeBtn>
+              <TipBubble role='tooltip' $align='right'>
+                Cumulative total stats (or total extra production) across all
+                games in the window.
+              </TipBubble>
+            </TipWrap>
           </ModeSwitch>
         </Controls>
       </HeaderPanel>
@@ -1619,6 +1668,44 @@ const Controls = styled.div`
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+`;
+
+const TipBubble = styled.span`
+  position: absolute;
+  top: calc(100% + 7px);
+  ${(props) =>
+    props.$align === 'right'
+      ? 'right: 0;'
+      : 'left: 50%; transform: translateX(-50%);'}
+  width: max-content;
+  max-width: 240px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: var(--nav-bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.22);
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.12s ease;
+  z-index: 60;
+`;
+
+const TipWrap = styled.span`
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+
+  &:hover > ${TipBubble}, &:focus-within > ${TipBubble} {
+    opacity: 1;
+    visibility: visible;
+  }
 `;
 
 const ToggleLabel = styled.label`
