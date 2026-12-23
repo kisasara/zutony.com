@@ -4,6 +4,7 @@ import { useQueryClient } from 'react-query';
 import styled from 'styled-components';
 
 import LeagueContext from './LeagueContext';
+import { CHRISTMAS_THEME_ENABLED } from '../utils/featureFlags';
 
 const NAV_LINKS = [
   { to: '/', label: 'Home' },
@@ -80,8 +81,8 @@ function NavBar() {
   }, [location.pathname]);
 
   return (
-    <HeaderWrap>
-      <NavShell>
+    <HeaderWrap $christmas={CHRISTMAS_THEME_ENABLED}>
+      <NavShell $christmas={CHRISTMAS_THEME_ENABLED}>
         <TopRow>
           <BrandLink to='/'>
             zutony<Dot>.</Dot>scores
@@ -143,20 +144,37 @@ const HeaderWrap = styled.header`
   width: 100%;
   max-width: 1280px;
   margin: 0 auto;
-  padding: 16px 20px 0 20px;
+  padding: ${(props) => (props.$christmas ? '28px 20px 0 20px' : '16px 20px 0 20px')};
 
   @media (max-width: 768px) {
-    padding: 10px 10px 0 10px;
+    padding: ${(props) => (props.$christmas ? '24px 10px 0 10px' : '10px 10px 0 10px')};
   }
 `;
 
 const NavShell = styled.div`
+  position: relative;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   padding: 8px 16px;
   border-radius: 12px;
   background: var(--nav-bg);
   border: 1px solid var(--border);
+
+  ${(props) =>
+    props.$christmas
+      ? `
+    &::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 2.5px;
+      background: linear-gradient(90deg, #c81e32 0%, #15803d 55%, #d97706 100%);
+    }
+  `
+      : ''}
 
   @media (max-width: 768px) {
     padding: 8px 12px;
@@ -285,12 +303,15 @@ const ThemeBtn = styled.button`
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  transition: border-color 0.12s;
+  color: var(--muted);
+  border: 1px solid ${(props) => (props.$active ? 'var(--accent)' : 'var(--border)')};
+  background: ${(props) =>
+    props.$active ? 'var(--accent-soft)' : 'var(--surface)'};
+  transition: border-color 0.12s, background 0.12s;
 
   &:hover {
     border-color: var(--accent);
+    color: var(--text);
   }
 `;
 

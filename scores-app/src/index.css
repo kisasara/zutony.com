@@ -70,6 +70,74 @@ body.mode-dark {
   --dt-sel-bg: #dbeafe;
 }
 
+/* Christmas Theme — Light Mode (Frosted Ice & Snow + Holly Crimson) */
+body.mode-light.theme-christmas {
+  --bg: #eaf3fa;
+  --surface: #ffffff;
+  --surface-2: #edf5fc;
+  --nav-bg: #ffffff;
+  --border: #b6cfe4;
+  --border-soft: #d7e6f3;
+  --tbl-outer: #3d6380;
+  --text: #0f1d2a;
+  --text-2: #1c2e3f;
+  --muted: #385168;
+  --row-hover: #ebf5ff;
+  --zebra: #f5fafe;
+  --accent: #c81e32;
+  --accent-soft: #fde8eb;
+  --accent-text: #9b1c2c;
+  --good-bg: #dcfce7;
+  --good-text: #14532d;
+  --bad-bg: #fee2e2;
+  --bad-text: #991b1b;
+  --fa-bg: #e0f2fe;
+  --fa-text: #075985;
+  --dt-th-bg: #d9e8f5;
+  --dt-th-border: #b6cfe4;
+  --dt-neut-bg: #f2f7fc;
+  --dt-neut-alt: #e8f1f9;
+  --dt-grid: #cfe0ef;
+  --dt-pair-border: #6f91ad;
+  --dt-sep-bg: #365773;
+  --dt-sel-bg: #fde8eb;
+  --snow-color: rgba(125, 175, 214, 0.55);
+}
+
+/* Christmas Theme — Dark Mode (Deep Evergreen Night + Festive Red & Warm Gold) */
+body.mode-dark.theme-christmas {
+  --bg: #09120e;
+  --surface: #111f19;
+  --surface-2: #182b23;
+  --nav-bg: #0f1b16;
+  --border: #2c493c;
+  --border-soft: #1d3228;
+  --tbl-outer: #d6e4dc;
+  --text: #f8faf9;
+  --text-2: #edf4f0;
+  --muted: #bdd0c5;
+  --row-hover: #1d332a;
+  --zebra: #14241d;
+  --accent: #ef4444;
+  --accent-soft: rgba(239, 68, 68, 0.24);
+  --accent-text: #fca5a5;
+  --good-bg: rgba(34, 197, 94, 0.26);
+  --good-text: #86efac;
+  --bad-bg: rgba(239, 68, 68, 0.28);
+  --bad-text: #fecaca;
+  --fa-bg: rgba(234, 179, 8, 0.22);
+  --fa-text: #fef08a;
+  --dt-th-bg: #cfe0d6;
+  --dt-th-border: #97b2a3;
+  --dt-neut-bg: #e3ece6;
+  --dt-neut-alt: #f0f5f2;
+  --dt-grid: #ffffff;
+  --dt-pair-border: #2c493c;
+  --dt-sep-bg: #0f1f17;
+  --dt-sel-bg: #fee2e2;
+  --snow-color: rgba(255, 255, 255, 0.65);
+}
+
 body {
   margin: 0;
   padding-inline-start: 0;
@@ -83,6 +151,11 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   transition: background 0.15s, color 0.15s;
+}
+
+#root {
+  position: relative;
+  z-index: 1;
 }
 
 .num {
@@ -102,6 +175,12 @@ body {
   border-radius: 0;
   min-width: 0;
   max-width: 100%;
+}
+
+body.theme-christmas .zs-panel {
+  border-top: 3px solid transparent;
+  border-image: linear-gradient(90deg, #c81e32 0%, #15803d 60%, #d97706 100%) 1;
+  border-image-slice: 1 0 0 0;
 }
 
 /* Rounded card frame (Matchup grid, comparison cards, profile card) */

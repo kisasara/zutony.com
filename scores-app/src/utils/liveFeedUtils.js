@@ -42,13 +42,15 @@ export function normalizePlayerName(name) {
   return NAME_ALIASES[stripped] || stripped;
 }
 
-export function formatEasternDateParam(offsetDays = 0) {
+export function formatPacificDateParam(offsetDays = 0) {
   const d = new Date(Date.now() + offsetDays * 86400 * 1000);
   const parts = d
-    .toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+    .toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' })
     .split('-');
   return parts.join('');
 }
+
+export const formatEasternDateParam = formatPacificDateParam;
 
 export async function fetchEspnScoreboard(dateParam) {
   const url = dateParam

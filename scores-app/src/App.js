@@ -13,7 +13,9 @@ import DraftRecap from './pages/DraftRecap';
 import Players from './pages/Players';
 import Error from './pages/Error';
 import LeagueContext from './components/LeagueContext';
+import ChristmasDecor from './components/ChristmasDecor';
 import { fetchDynamo, fetchFirebase } from './utils/webAPI';
+import { CHRISTMAS_THEME_ENABLED } from './utils/featureFlags';
 
 const maxWidth = 1280;
 
@@ -62,6 +64,10 @@ function App() {
     localStorage.setItem('zutony_scores_theme', isDark ? 'dark' : 'light');
   }, [isDark]);
 
+  useEffect(() => {
+    document.body.classList.toggle('theme-christmas', CHRISTMAS_THEME_ENABLED);
+  }, []);
+
   const toggleTheme = () => setIsDark((prev) => !prev);
 
   const contextValue = {
@@ -78,6 +84,7 @@ function App() {
 
   return (
     <LeagueContext.Provider value={contextValue}>
+      {CHRISTMAS_THEME_ENABLED ? <ChristmasDecor isDark={isDark} /> : null}
       <QueryClientProvider client={queryClient}>
         <Switch>
           <Route
