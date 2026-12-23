@@ -1550,6 +1550,14 @@ const StatsTableWrap = styled.div`
   border-bottom: 1.5px solid var(--border);
   max-height: 290px;
   overflow: auto;
+  overscroll-behavior-y: auto;
+  -webkit-overflow-scrolling: touch;
+
+  @media (max-width: 768px) {
+    max-height: none;
+    overflow-x: auto;
+    overflow-y: visible;
+  }
 `;
 
 const PlayerCell = styled.div`
@@ -1557,6 +1565,8 @@ const PlayerCell = styled.div`
   flex-direction: column;
   gap: 1px;
   padding: 1px 0;
+  min-width: 0;
+  max-width: 100%;
 `;
 
 const PlayerNameLine = styled.div`
@@ -1565,6 +1575,14 @@ const PlayerNameLine = styled.div`
   gap: 4px;
   font-weight: 500;
   color: #0f172a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+
+  > span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 `;
 
 const SlotTag = styled.span`
@@ -1574,12 +1592,16 @@ const SlotTag = styled.span`
   background: #e2e8f0;
   color: #475569;
   border: 1px solid #cbd5e1;
+  flex-shrink: 0;
 `;
 
 const GameSubLine = styled.span`
   font-size: 10.5px;
   font-weight: ${(props) => (props.$state === 'in' ? 600 : 400)};
   color: ${(props) => (props.$state === 'in' ? '#15803d' : '#64748b')};
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 `;
 
 const deltaPop = keyframes`
@@ -1721,6 +1743,9 @@ const FeedList = styled.div`
   flex-direction: column;
   max-height: 520px;
   overflow-y: auto;
+  overscroll-behavior-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   background: var(--surface);
 `;
 

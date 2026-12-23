@@ -524,16 +524,22 @@ const MgrCell = styled.div`
   display: flex;
   flex-direction: column;
   line-height: 1.2;
+  min-width: 0;
+  max-width: 100%;
 `;
 
 const MgrName = styled.span`
   font-weight: 600;
   color: #0f172a;
+  overflow: hidden;
+  text-overflow: ellipsis;
 `;
 
 const MgrSub = styled.span`
   font-size: 10px;
   color: #475569;
+  overflow: hidden;
+  text-overflow: ellipsis;
 `;
 
 const CellStack = styled.div`
