@@ -5,29 +5,29 @@ import TooltipHeader from '../components/TooltipHeader';
 import { getHSLColor, NEUT_BG } from '../utils/colorsUtil';
 
 const BREAKOUT_COLS = [
-  { key: 'fgPer', label: 'FG%', digits: 3, isPct: true, inverse: true },
-  { key: 'ftPer', label: 'FT%', digits: 3, isPct: true, inverse: true },
-  { key: 'threes', label: '3PM', digits: 0, avgDigits: 1, inverse: true },
-  { key: 'rebs', label: 'REB', digits: 0, avgDigits: 1, inverse: true },
-  { key: 'asts', label: 'AST', digits: 0, avgDigits: 1, inverse: true },
-  { key: 'stls', label: 'STL', digits: 0, avgDigits: 1, inverse: true },
-  { key: 'blks', label: 'BLK', digits: 0, avgDigits: 1, inverse: true },
-  { key: 'tos', label: 'TO', digits: 0, avgDigits: 1, inverse: false },
-  { key: 'pts', label: 'PTS', digits: 0, avgDigits: 1, inverse: true },
-  { key: 'z', label: 'Breakout Z', digits: 1, avgDigits: 2, inverse: true, bold: true },
+  { key: 'fgPer', label: 'FG%', digits: 3, isPct: true, inverse: false },
+  { key: 'ftPer', label: 'FT%', digits: 3, isPct: true, inverse: false },
+  { key: 'threes', label: '3PM', digits: 0, avgDigits: 1, inverse: false },
+  { key: 'rebs', label: 'REB', digits: 0, avgDigits: 1, inverse: false },
+  { key: 'asts', label: 'AST', digits: 0, avgDigits: 1, inverse: false },
+  { key: 'stls', label: 'STL', digits: 0, avgDigits: 1, inverse: false },
+  { key: 'blks', label: 'BLK', digits: 0, avgDigits: 1, inverse: false },
+  { key: 'tos', label: 'TO', digits: 0, avgDigits: 1, inverse: true },
+  { key: 'pts', label: 'PTS', digits: 0, avgDigits: 1, inverse: false },
+  { key: 'z', label: 'Breakout Z', digits: 1, avgDigits: 2, inverse: false, bold: true },
 ];
 
 const ROS_COLS = [
-  { key: 'fgPer', label: 'FG%', digits: 3, isPct: true, inverse: true },
-  { key: 'ftPer', label: 'FT%', digits: 3, isPct: true, inverse: true },
-  { key: 'threes', label: '3PM', digits: 0, avgDigits: 1, inverse: true },
-  { key: 'rebs', label: 'REB', digits: 0, avgDigits: 1, inverse: true },
-  { key: 'asts', label: 'AST', digits: 0, avgDigits: 1, inverse: true },
-  { key: 'stls', label: 'STL', digits: 0, avgDigits: 1, inverse: true },
-  { key: 'blks', label: 'BLK', digits: 0, avgDigits: 1, inverse: true },
-  { key: 'tos', label: 'TO', digits: 0, avgDigits: 1, inverse: false },
-  { key: 'pts', label: 'PTS', digits: 0, avgDigits: 1, inverse: true },
-  { key: 'vorpZ', label: 'Value Lost', digits: 1, avgDigits: 2, inverse: true, bold: true },
+  { key: 'fgPer', label: 'FG%', digits: 3, isPct: true, inverse: false },
+  { key: 'ftPer', label: 'FT%', digits: 3, isPct: true, inverse: false },
+  { key: 'threes', label: '3PM', digits: 0, avgDigits: 1, inverse: false },
+  { key: 'rebs', label: 'REB', digits: 0, avgDigits: 1, inverse: false },
+  { key: 'asts', label: 'AST', digits: 0, avgDigits: 1, inverse: false },
+  { key: 'stls', label: 'STL', digits: 0, avgDigits: 1, inverse: false },
+  { key: 'blks', label: 'BLK', digits: 0, avgDigits: 1, inverse: false },
+  { key: 'tos', label: 'TO', digits: 0, avgDigits: 1, inverse: true },
+  { key: 'pts', label: 'PTS', digits: 0, avgDigits: 1, inverse: false },
+  { key: 'vorpZ', label: 'Value Lost', digits: 1, avgDigits: 2, inverse: false, bold: true },
 ];
 
 const PICKUP_STAT_COLS = [
@@ -603,7 +603,7 @@ function FunStatsContainer({ data }) {
   };
 
   const dropInfoText = isDropVsPre
-    ? 'Measures true breakout unluckiness: compares each dropped player’s overall rest-of-season per-game stats (Drop → Now) against their pre-drop pace. Completely immune to IL activations and streaming replacement mismatches. Higher positive Breakout Z (red) = exploded right after you dropped them.'
+    ? 'Measures true breakout unluckiness: compares each dropped player’s overall rest-of-season per-game stats (Drop → Now) against their pre-drop pace. Completely immune to IL activations and streaming replacement mismatches. Higher positive Breakout Z (green) = exploded right after you dropped them.'
     : `Measures overall rest-of-season performance (Drop → Now) of players you dropped, scored by 9-cat Value Lost above a 12-team waiver-wire baseline (Z ≈ ${
         unluckiest?.waiverZ ?? -1.5
       }). Below-waiver drops count as 0.0 value lost instead of artificially looking "lucky".`;
