@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useRef } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useQueryClient } from 'react-query';
 import styled from 'styled-components';
@@ -6,17 +6,22 @@ import styled from 'styled-components';
 import LeagueContext from './LeagueContext';
 import { CHRISTMAS_THEME_ENABLED } from '../utils/featureFlags';
 
-const NAV_LINKS = [
+const PRIMARY_NAV_LINKS = [
   { to: '/', label: 'Home' },
   { to: '/scoreboard', label: 'Scoreboard' },
   { to: '/matchups', label: 'Matchups' },
   { to: '/live', label: 'Live Feed' },
+  { to: '/players', label: 'Players' },
+];
+
+const LEAGUE_NAV_LINKS = [
   { to: '/teams', label: 'Teams' },
   { to: '/compare', label: 'Compare' },
   { to: '/draft', label: 'Draft' },
-  { to: '/players', label: 'Players' },
   { to: '/fun-stats', label: 'Fun Stats' },
 ];
+
+const ALL_NAV_LINKS = [...PRIMARY_NAV_LINKS, ...LEAGUE_NAV_LINKS];
 
 function BulbIcon({ isDark }) {
   return (
@@ -54,6 +59,9 @@ function formatUpdatedAt(iso) {
 function NavBar() {
   const location = useLocation();
   const mobileNavRef = useRef(null);
+  const dropdownRef = useRef(null);
+  const [leagueOpen, setLeagueOpen] = useState(false);
+
   const { leagueState, themeState } = useContext(LeagueContext);
   const [leagueKey] = leagueState;
   const [isDark, toggleTheme] = themeState;
@@ -73,12 +81,33 @@ function NavBar() {
     return location.pathname.startsWith(to);
   };
 
+  const isLeagueActive = LEAGUE_NAV_LINKS.some((item) => isActive(item.to));
+
   useEffect(() => {
+    setLeagueOpen(false);
     const activeEl = mobileNavRef.current?.querySelector('[data-active="true"]');
     if (activeEl && activeEl.scrollIntoView) {
       activeEl.scrollIntoView({ inline: 'nearest', block: 'nearest' });
     }
   }, [location.pathname]);
+
+  useEffect(() => {
+    if (!leagueOpen) return undefined;
+    const handleOutside = (e) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
+        setLeagueOpen(false);
+      }
+    };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setLeagueOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [leagueOpen]);
 
   return (
     <HeaderWrap $christmas={CHRISTMAS_THEME_ENABLED}>
@@ -89,11 +118,39 @@ function NavBar() {
           </BrandLink>
 
           <DesktopNav aria-label='Scores navigation'>
-            {NAV_LINKS.map((item) => (
+            {PRIMARY_NAV_LINKS.map((item) => (
               <NavItem key={item.to} to={item.to} $active={isActive(item.to)}>
                 {item.label}
               </NavItem>
             ))}
+
+            <DropdownWrap ref={dropdownRef}>
+              <DropdownTrigger
+                type='button'
+                $active={isLeagueActive || leagueOpen}
+                aria-haspopup='menu'
+                aria-expanded={leagueOpen}
+                onClick={() => setLeagueOpen((prev) => !prev)}
+              >
+                League
+                <Caret $open={leagueOpen}>▾</Caret>
+              </DropdownTrigger>
+              {leagueOpen ? (
+                <DropdownMenu role='menu'>
+                  {LEAGUE_NAV_LINKS.map((item) => (
+                    <DropdownItem
+                      key={item.to}
+                      to={item.to}
+                      role='menuitem'
+                      $active={isActive(item.to)}
+                      onClick={() => setLeagueOpen(false)}
+                    >
+                      {item.label}
+                    </DropdownItem>
+                  ))}
+                </DropdownMenu>
+              ) : null}
+            </DropdownWrap>
           </DesktopNav>
 
           <RightMeta>
@@ -115,7 +172,7 @@ function NavBar() {
         </TopRow>
 
         <MobileNav ref={mobileNavRef} aria-label='Scores mobile navigation'>
-          {NAV_LINKS.map((item) => {
+          {ALL_NAV_LINKS.map((item) => {
             const active = isActive(item.to);
             return (
               <NavItem
@@ -153,7 +210,7 @@ const HeaderWrap = styled.header`
 
 const NavShell = styled.div`
   position: relative;
-  overflow: hidden;
+  overflow: visible;
   display: flex;
   flex-direction: column;
   padding: 8px 16px;
@@ -171,6 +228,7 @@ const NavShell = styled.div`
       left: 0;
       right: 0;
       height: 2.5px;
+      border-radius: 12px 12px 0 0;
       background: linear-gradient(90deg, #c81e32 0%, #15803d 55%, #d97706 100%);
     }
   `
@@ -208,10 +266,81 @@ const DesktopNav = styled.nav`
   display: flex;
   align-items: center;
   gap: 4px;
-  overflow-x: auto;
 
   @media (max-width: 860px) {
     display: none;
+  }
+`;
+
+const DropdownWrap = styled.div`
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+`;
+
+const DropdownTrigger = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: ${(props) => (props.$active ? 600 : 500)};
+  color: ${(props) => (props.$active ? 'var(--accent-text)' : 'var(--muted)')};
+  background: ${(props) =>
+    props.$active ? 'var(--accent-soft)' : 'transparent'};
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s, color 0.12s;
+
+  &:hover {
+    color: ${(props) => (props.$active ? 'var(--accent-text)' : 'var(--text)')};
+    background: ${(props) =>
+      props.$active ? 'var(--accent-soft)' : 'var(--surface-2)'};
+  }
+`;
+
+const Caret = styled.span`
+  font-size: 11px;
+  line-height: 1;
+  transition: transform 0.14s;
+  transform: ${(props) => (props.$open ? 'rotate(180deg)' : 'none')};
+`;
+
+const DropdownMenu = styled.div`
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 150px;
+  padding: 5px;
+  border-radius: 10px;
+  background: var(--nav-bg);
+  border: 1px solid var(--border);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 50;
+`;
+
+const DropdownItem = styled(Link)`
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: ${(props) => (props.$active ? 600 : 500)};
+  color: ${(props) => (props.$active ? 'var(--accent-text)' : 'var(--text-2)')};
+  background: ${(props) =>
+    props.$active ? 'var(--accent-soft)' : 'transparent'};
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.12s, color 0.12s;
+
+  &:hover {
+    color: ${(props) => (props.$active ? 'var(--accent-text)' : 'var(--text)')};
+    background: ${(props) =>
+      props.$active ? 'var(--accent-soft)' : 'var(--surface-2)'};
   }
 `;
 

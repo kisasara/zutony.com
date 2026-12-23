@@ -556,18 +556,24 @@ def parse_transactions_page(
         if not actions:
             continue
 
-        # Extract players in DOM order
+        # Extract players in DOM order (prefer anchor title="..." for abbreviated long names)
         players_in_row: list[dict[str, str]] = []
         seen_pids: set[str] = set()
         for p_m in re.finditer(
-            r'<a\b[^>]*href="https?://sports\.yahoo\.com/nba/players/(\d+)"[^>]*>(.*?)</a>',
+            r'(<a\b[^>]*href="https?://sports\.yahoo\.com/nba/players/(\d+)"[^>]*>)(.*?)</a>',
             tr,
             re.S | re.I,
         ):
-            pid = p_m.group(1)
-            pname = strip_tags(p_m.group(2)).strip()
-            if not pname or pid in seen_pids:
+            open_tag, pid, inner = p_m.group(1), p_m.group(2), p_m.group(3)
+            inner_txt = strip_tags(inner).strip()
+            if not inner_txt or pid in seen_pids:
                 continue
+            title_m = re.search(r"""\btitle=(?:"([^"]+)"|'([^']+)')""", open_tag, re.I)
+            pname = (
+                html.unescape((title_m.group(1) or title_m.group(2) or "")).strip()
+                if title_m
+                else ""
+            ) or inner_txt
             seen_pids.add(pid)
             players_in_row.append(
                 {"playerId": pid, "playerName": strip_character_accents(pname)}
@@ -811,15 +817,25 @@ def _per_game_stats(tot: dict[str, Any]) -> dict[str, Any]:
 
 
 def _diff_stats(dropped: dict[str, Any], added: dict[str, Any]) -> dict[str, Any]:
+    fg_diff = (
+        round(dropped["fgPer"] - added["fgPer"], 4)
+        if dropped.get("fgAtt", 0) > 0 and added.get("fgAtt", 0) > 0
+        else None
+    )
+    ft_diff = (
+        round(dropped["ftPer"] - added["ftPer"], 4)
+        if dropped.get("ftAtt", 0) > 0 and added.get("ftAtt", 0) > 0
+        else None
+    )
     return {
         "gp": dropped["gp"] - added["gp"],
         "mins": round(dropped["mins"] - added["mins"], 1),
         "fgMade": round(dropped["fgMade"] - added["fgMade"], 2),
         "fgAtt": round(dropped["fgAtt"] - added["fgAtt"], 2),
-        "fgPer": round(dropped["fgPer"] - added["fgPer"], 4),
+        "fgPer": fg_diff,
         "ftMade": round(dropped["ftMade"] - added["ftMade"], 2),
         "ftAtt": round(dropped["ftAtt"] - added["ftAtt"], 2),
-        "ftPer": round(dropped["ftPer"] - added["ftPer"], 4),
+        "ftPer": ft_diff,
         "threes": round(dropped["threes"] - added["threes"], 2),
         "pts": round(dropped["pts"] - added["pts"], 1),
         "rebs": round(dropped["rebs"] - added["rebs"], 1),
@@ -907,16 +923,19 @@ def build_unluckiest_drops(
 
             # Find when the new owner dropped them (or latest_date if still owned)
             pickup_end_date = latest_date
+            pickup_still_owned = True
             for k in range(pickup_idx + 1, len(transactions)):
                 cand = transactions[k]
                 if cand["teamId"] == pickup_team_id and any(
                     p["playerId"] == dpid for p in cand.get("dropped") or []
                 ):
                     pickup_end_date = cand["date"]
+                    pickup_still_owned = False
                     break
 
             # Find how long dropping manager kept the replacement player
             added_end_date = latest_date
+            added_still_owned = bool(added_p)
             if added_p:
                 apid = added_p["playerId"]
                 for k in range(idx + 1, len(transactions)):
@@ -925,6 +944,7 @@ def build_unluckiest_drops(
                         p["playerId"] == apid for p in cand.get("dropped") or []
                     ):
                         added_end_date = cand["date"]
+                        added_still_owned = False
                         break
 
             dropped_totals = _sum_player_boxscores(
@@ -954,10 +974,11 @@ def build_unluckiest_drops(
                 "pickedUpByTeamName": pickup_team.get("fullTeamName", ""),
                 "pickedUpDate": pickup_date,
                 "pickedUpEndDate": pickup_end_date,
-                "stillOwned": pickup_end_date == latest_date,
+                "stillOwned": pickup_still_owned,
                 "addedPlayerId": added_p["playerId"] if added_p else None,
                 "addedPlayerName": added_p["playerName"] if added_p else None,
                 "addedEndDate": added_end_date if added_p else None,
+                "addedStillOwned": added_still_owned if added_p else False,
                 "droppedTotals": dropped_totals,
                 "addedTotals": added_totals,
                 "diffTotals": _diff_stats(dropped_totals, added_totals),

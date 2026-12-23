@@ -381,7 +381,8 @@ function FunStatsContainer({ data }) {
                                   ? `Stats: ${fmtPeriod(
                                       mv.dropDate,
                                       mv.addedEndDate,
-                                      mv.addedEndDate === unluckiest.asOfDate,
+                                      mv.addedStillOwned ??
+                                        mv.addedEndDate === unluckiest.asOfDate,
                                       unluckiest.asOfDate
                                     )}`
                                   : 'No add in move'}
@@ -399,7 +400,10 @@ function FunStatsContainer({ data }) {
                           {STAT_COLS.map((col) => {
                             const v = diff[col.key];
                             const [lo, hi] = moveRanges[col.key] || [-1, 1];
-                            const bg = getHSLColor(v, lo, hi, col.inverseDiff);
+                            const bg =
+                              v == null
+                                ? NEUT_BG
+                                : getHSLColor(v, lo, hi, col.inverseDiff);
                             const d =
                               mode === 'avg' && col.avgDigits != null
                                 ? col.avgDigits
