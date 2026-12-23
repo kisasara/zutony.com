@@ -519,6 +519,504 @@ def parse_matchup_page(
     return out
 
 
+def _parse_yahoo_tx_date(raw_text: str, season_year: int) -> tuple[str, str]:
+    """Parse Yahoo transaction timestamp like 'Dec 22, 6:10 pm' into (YYYY-MM-DD, raw_text)."""
+    m = re.search(
+        r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{1,2}),\s*(\d{1,2}:\d{2}\s*[ap]m)",
+        raw_text,
+        re.I,
+    )
+    if not m:
+        return "", ""
+    mon_str, day_str, time_str = m.group(1).title(), m.group(2), m.group(3).lower()
+    month_map = {
+        "Jan": 1, "Feb": 2, "Mar": 3, "Apr": 4, "May": 5, "Jun": 6,
+        "Jul": 7, "Aug": 8, "Sep": 9, "Oct": 10, "Nov": 11, "Dec": 12,
+    }
+    mon = month_map.get(mon_str, 1)
+    yr = season_year - 1 if mon >= 7 else season_year
+    return f"{yr:04d}-{mon:02d}-{int(day_str):02d}", f"{mon_str} {day_str}, {time_str}"
+
+
+def parse_transactions_page(
+    page_html: str, league_id: str, season_year: int
+) -> list[dict[str, Any]]:
+    txs: list[dict[str, Any]] = []
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", page_html, re.S | re.I):
+        team_m = re.search(
+            rf'class="[^"]*Tst-team-name[^"]*"[^>]*href="[^"]*/nba/{re.escape(league_id)}/(\d+)"',
+            tr,
+            re.I,
+        )
+        if not team_m:
+            continue
+        team_id = int(team_m.group(1))
+
+        actions = re.findall(r'title="(Added Player|Dropped Player)"', tr, re.I)
+        if not actions:
+            continue
+
+        # Extract players in DOM order
+        players_in_row: list[dict[str, str]] = []
+        seen_pids: set[str] = set()
+        for p_m in re.finditer(
+            r'<a\b[^>]*href="https?://sports\.yahoo\.com/nba/players/(\d+)"[^>]*>(.*?)</a>',
+            tr,
+            re.S | re.I,
+        ):
+            pid = p_m.group(1)
+            pname = strip_tags(p_m.group(2)).strip()
+            if not pname or pid in seen_pids:
+                continue
+            seen_pids.add(pid)
+            players_in_row.append(
+                {"playerId": pid, "playerName": strip_character_accents(pname)}
+            )
+
+        if not players_in_row:
+            continue
+
+        added: list[dict[str, str]] = []
+        dropped: list[dict[str, str]] = []
+        for idx, act in enumerate(actions):
+            if idx >= len(players_in_row):
+                break
+            if act.lower().startswith("added"):
+                added.append(players_in_row[idx])
+            else:
+                dropped.append(players_in_row[idx])
+
+        date_iso, ts_label = _parse_yahoo_tx_date(strip_tags(tr), season_year)
+        if not date_iso:
+            continue
+
+        txs.append(
+            {
+                "date": date_iso,
+                "timestamp": ts_label,
+                "teamId": team_id,
+                "added": added,
+                "dropped": dropped,
+            }
+        )
+    return txs
+
+
+def fetch_all_transactions(
+    session: requests.Session,
+    league_id: str,
+    season_year: int,
+    max_pages: int = 30,
+) -> list[dict[str, Any]]:
+    all_txs: list[dict[str, Any]] = []
+    seen_keys: set[tuple[Any, ...]] = set()
+    page_size = 25
+
+    for page_idx in range(max_pages):
+        offset = page_idx * page_size
+        url = (
+            f"https://basketball.fantasysports.yahoo.com/nba/{league_id}/transactions"
+            f"?transactionsfilter=all&count={offset}"
+        )
+        try:
+            page_html = yahoo_fetch_html(session, url)
+        except Exception as exc:
+            print(f"Warning: failed to fetch transactions page offset={offset}: {exc}")
+            break
+
+        rows = parse_transactions_page(page_html, league_id, season_year)
+        if not rows:
+            break
+
+        new_on_page = 0
+        for tx in rows:
+            key = (
+                tx["date"],
+                tx["timestamp"],
+                tx["teamId"],
+                tuple(p["playerId"] for p in tx["added"]),
+                tuple(p["playerId"] for p in tx["dropped"]),
+            )
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            all_txs.append(tx)
+            new_on_page += 1
+
+        if new_on_page == 0 or len(rows) < page_size:
+            break
+
+    # Sort chronologically oldest -> newest (preserve reverse page order within same timestamp)
+    all_txs.reverse()
+    all_txs.sort(key=lambda t: t["date"])
+    return all_txs
+
+
+def _compute_z_baseline(
+    daily_boxscores: dict[str, list[dict[str, Any]]]
+) -> dict[str, float]:
+    """Compute NBA-wide per-game mean/std across rotation games (mins >= 10) for 9-cat Z-scores."""
+    import math
+
+    rows: list[dict[str, Any]] = []
+    for day_rows in daily_boxscores.values():
+        for r in day_rows:
+            if (r.get("mins") or 0) >= 10:
+                rows.append(r)
+
+    if not rows:
+        return {}
+
+    n = len(rows)
+    counting_keys = ("pts", "rebs", "asts", "stls", "blks", "threes", "tos")
+    stats: dict[str, float] = {}
+
+    for k in counting_keys:
+        vals = [float(r.get(k, 0) or 0) for r in rows]
+        mean = sum(vals) / n
+        var = sum((v - mean) ** 2 for v in vals) / n
+        stats[f"mean_{k}"] = mean
+        stats[f"std_{k}"] = max(math.sqrt(var), 1e-6)
+
+    tot_fgm = sum(float(r.get("fgMade", 0) or 0) for r in rows)
+    tot_fga = sum(float(r.get("fgAtt", 0) or 0) for r in rows)
+    mean_fg_pct = tot_fgm / tot_fga if tot_fga > 0 else 0.46
+    fg_impacts = [
+        float(r.get("fgMade", 0) or 0) - mean_fg_pct * float(r.get("fgAtt", 0) or 0)
+        for r in rows
+    ]
+    fg_imp_mean = sum(fg_impacts) / n
+    fg_imp_std = max(
+        math.sqrt(sum((v - fg_imp_mean) ** 2 for v in fg_impacts) / n), 1e-6
+    )
+    stats["mean_fg_pct"] = mean_fg_pct
+    stats["std_fg_imp"] = fg_imp_std
+
+    tot_ftm = sum(float(r.get("ftMade", 0) or 0) for r in rows)
+    tot_fta = sum(float(r.get("ftAtt", 0) or 0) for r in rows)
+    mean_ft_pct = tot_ftm / tot_fta if tot_fta > 0 else 0.78
+    ft_impacts = [
+        float(r.get("ftMade", 0) or 0) - mean_ft_pct * float(r.get("ftAtt", 0) or 0)
+        for r in rows
+    ]
+    ft_imp_mean = sum(ft_impacts) / n
+    ft_imp_std = max(
+        math.sqrt(sum((v - ft_imp_mean) ** 2 for v in ft_impacts) / n), 1e-6
+    )
+    stats["mean_ft_pct"] = mean_ft_pct
+    stats["std_ft_imp"] = ft_imp_std
+
+    return stats
+
+
+def _row_z_score(row: dict[str, Any], base: dict[str, float]) -> float:
+    if not base:
+        return 0.0
+    z = 0.0
+    for k in ("pts", "rebs", "asts", "stls", "blks", "threes"):
+        z += (float(row.get(k, 0) or 0) - base[f"mean_{k}"]) / base[f"std_{k}"]
+    # Turnovers are inverse
+    z -= (float(row.get("tos", 0) or 0) - base["mean_tos"]) / base["std_tos"]
+    # Volume-weighted FG% and FT% impact
+    fg_imp = float(row.get("fgMade", 0) or 0) - base["mean_fg_pct"] * float(
+        row.get("fgAtt", 0) or 0
+    )
+    ft_imp = float(row.get("ftMade", 0) or 0) - base["mean_ft_pct"] * float(
+        row.get("ftAtt", 0) or 0
+    )
+    z += fg_imp / base["std_fg_imp"]
+    z += ft_imp / base["std_ft_imp"]
+    return z
+
+
+def _sum_player_boxscores(
+    player_games: list[tuple[str, dict[str, Any]]],
+    start_date: str,
+    end_date: str,
+    z_base: dict[str, float] | None = None,
+) -> dict[str, Any]:
+    gp = 0
+    fgm = fga = ftm = fta = threes = pts = rebs = asts = stls = blks = tos = mins = 0
+    gs_total = 0.0
+    z_total = 0.0
+    for dt, row in player_games:
+        if dt < start_date or dt > end_date:
+            continue
+        gp += 1
+        fgm += int(row.get("fgMade", 0) or 0)
+        fga += int(row.get("fgAtt", 0) or 0)
+        ftm += int(row.get("ftMade", 0) or 0)
+        fta += int(row.get("ftAtt", 0) or 0)
+        threes += int(row.get("threes", 0) or 0)
+        pts += int(row.get("pts", 0) or 0)
+        rebs += int(row.get("rebs", 0) or 0)
+        asts += int(row.get("asts", 0) or 0)
+        stls += int(row.get("stls", 0) or 0)
+        blks += int(row.get("blks", 0) or 0)
+        tos += int(row.get("tos", 0) or 0)
+        mins += int(row.get("mins", 0) or 0)
+        gs_total += float(row.get("gs", 0.0) or 0.0)
+        if z_base:
+            z_total += _row_z_score(row, z_base)
+
+    return {
+        "gp": gp,
+        "mins": mins,
+        "fgMade": fgm,
+        "fgAtt": fga,
+        "fgPer": round(fgm / fga, 4) if fga > 0 else 0.0,
+        "ftMade": ftm,
+        "ftAtt": fta,
+        "ftPer": round(ftm / fta, 4) if fta > 0 else 0.0,
+        "threes": threes,
+        "pts": pts,
+        "rebs": rebs,
+        "asts": asts,
+        "stls": stls,
+        "blks": blks,
+        "tos": tos,
+        "gs": round(gs_total, 1),
+        "z": round(z_total, 2),
+    }
+
+
+def _per_game_stats(tot: dict[str, Any]) -> dict[str, Any]:
+    gp = tot.get("gp", 0) or 0
+    if gp <= 0:
+        return {
+            "gp": 0, "mins": 0.0, "fgMade": 0.0, "fgAtt": 0.0, "fgPer": 0.0,
+            "ftMade": 0.0, "ftAtt": 0.0, "ftPer": 0.0, "threes": 0.0,
+            "pts": 0.0, "rebs": 0.0, "asts": 0.0, "stls": 0.0,
+            "blks": 0.0, "tos": 0.0, "gs": 0.0, "z": 0.0,
+        }
+    return {
+        "gp": gp,
+        "mins": round(tot["mins"] / gp, 1),
+        "fgMade": round(tot["fgMade"] / gp, 2),
+        "fgAtt": round(tot["fgAtt"] / gp, 2),
+        "fgPer": tot["fgPer"],
+        "ftMade": round(tot["ftMade"] / gp, 2),
+        "ftAtt": round(tot["ftAtt"] / gp, 2),
+        "ftPer": tot["ftPer"],
+        "threes": round(tot["threes"] / gp, 2),
+        "pts": round(tot["pts"] / gp, 1),
+        "rebs": round(tot["rebs"] / gp, 1),
+        "asts": round(tot["asts"] / gp, 1),
+        "stls": round(tot["stls"] / gp, 2),
+        "blks": round(tot["blks"] / gp, 2),
+        "tos": round(tot["tos"] / gp, 2),
+        "gs": round(tot["gs"] / gp, 1),
+        "z": round(tot.get("z", 0.0) / gp, 2),
+    }
+
+
+def _diff_stats(dropped: dict[str, Any], added: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "gp": dropped["gp"] - added["gp"],
+        "mins": round(dropped["mins"] - added["mins"], 1),
+        "fgMade": round(dropped["fgMade"] - added["fgMade"], 2),
+        "fgAtt": round(dropped["fgAtt"] - added["fgAtt"], 2),
+        "fgPer": round(dropped["fgPer"] - added["fgPer"], 4),
+        "ftMade": round(dropped["ftMade"] - added["ftMade"], 2),
+        "ftAtt": round(dropped["ftAtt"] - added["ftAtt"], 2),
+        "ftPer": round(dropped["ftPer"] - added["ftPer"], 4),
+        "threes": round(dropped["threes"] - added["threes"], 2),
+        "pts": round(dropped["pts"] - added["pts"], 1),
+        "rebs": round(dropped["rebs"] - added["rebs"], 1),
+        "asts": round(dropped["asts"] - added["asts"], 1),
+        "stls": round(dropped["stls"] - added["stls"], 2),
+        "blks": round(dropped["blks"] - added["blks"], 2),
+        "tos": round(dropped["tos"] - added["tos"], 2),
+        "gs": round(dropped["gs"] - added["gs"], 1),
+        "z": round(dropped.get("z", 0.0) - added.get("z", 0.0), 2),
+    }
+
+
+def build_unluckiest_drops(
+    transactions: list[dict[str, Any]],
+    daily_boxscores: dict[str, list[dict[str, Any]]],
+    teams: list[dict[str, Any]],
+    draft_rows: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    if not daily_boxscores:
+        return {"managers": [], "totalMoves": 0}
+
+    latest_date = max(daily_boxscores.keys())
+    z_base = _compute_z_baseline(daily_boxscores)
+    team_by_id = {t["teamId"]: t for t in teams}
+    drafted_by_team: dict[tuple[int, str], bool] = {
+        (int(r.get("teamId", 0)), str(r.get("playerId", ""))): True
+        for r in (draft_rows or [])
+    }
+
+    # Index daily box scores by normalized player name
+    games_by_norm: dict[str, list[tuple[str, dict[str, Any]]]] = {}
+    for dt in sorted(daily_boxscores.keys()):
+        for row in daily_boxscores[dt]:
+            norm = normalize_name(row.get("fullName", ""))
+            if norm:
+                games_by_norm.setdefault(norm, []).append((dt, row))
+
+    moves_by_team: dict[int, list[dict[str, Any]]] = {t["teamId"]: [] for t in teams}
+
+    for idx, tx in enumerate(transactions):
+        if not tx.get("dropped"):
+            continue
+        drop_team_id = tx["teamId"]
+        drop_date = tx["date"]
+        added_list = tx.get("added") or []
+
+        for d_idx, dropped_p in enumerate(tx["dropped"]):
+            dpid = dropped_p["playerId"]
+            dname = dropped_p["playerName"]
+            dnorm = normalize_name(dname)
+            added_p = added_list[d_idx] if d_idx < len(added_list) else None
+
+            # Find when dropping manager originally acquired this player (prior add or Draft)
+            owned_start_date = None
+            for prev_idx in range(idx - 1, -1, -1):
+                prev_tx = transactions[prev_idx]
+                if prev_tx["teamId"] == drop_team_id and any(
+                    p["playerId"] == dpid for p in prev_tx.get("added") or []
+                ):
+                    owned_start_date = prev_tx["date"]
+                    break
+            if not owned_start_date and drafted_by_team.get((drop_team_id, str(dpid))):
+                owned_start_date = "Draft"
+
+            # Find next manager who picked up this dropped player
+            pickup_tx = None
+            pickup_idx = -1
+            for j in range(idx + 1, len(transactions)):
+                cand = transactions[j]
+                if cand["teamId"] == drop_team_id:
+                    # If dropping manager re-added them first, stop looking
+                    if any(p["playerId"] == dpid for p in cand.get("added") or []):
+                        break
+                    continue
+                if any(p["playerId"] == dpid for p in cand.get("added") or []):
+                    pickup_tx = cand
+                    pickup_idx = j
+                    break
+
+            if not pickup_tx:
+                continue
+
+            pickup_team_id = pickup_tx["teamId"]
+            pickup_date = pickup_tx["date"]
+
+            # Find when the new owner dropped them (or latest_date if still owned)
+            pickup_end_date = latest_date
+            for k in range(pickup_idx + 1, len(transactions)):
+                cand = transactions[k]
+                if cand["teamId"] == pickup_team_id and any(
+                    p["playerId"] == dpid for p in cand.get("dropped") or []
+                ):
+                    pickup_end_date = cand["date"]
+                    break
+
+            # Find how long dropping manager kept the replacement player
+            added_end_date = latest_date
+            if added_p:
+                apid = added_p["playerId"]
+                for k in range(idx + 1, len(transactions)):
+                    cand = transactions[k]
+                    if cand["teamId"] == drop_team_id and any(
+                        p["playerId"] == apid for p in cand.get("dropped") or []
+                    ):
+                        added_end_date = cand["date"]
+                        break
+
+            dropped_totals = _sum_player_boxscores(
+                games_by_norm.get(dnorm, []), pickup_date, pickup_end_date, z_base
+            )
+            if added_p:
+                anorm = normalize_name(added_p["playerName"])
+                added_totals = _sum_player_boxscores(
+                    games_by_norm.get(anorm, []), drop_date, added_end_date, z_base
+                )
+            else:
+                added_totals = _sum_player_boxscores([], drop_date, drop_date, z_base)
+
+            dropped_avg = _per_game_stats(dropped_totals)
+            added_avg = _per_game_stats(added_totals)
+
+            pickup_team = team_by_id.get(pickup_team_id, {})
+            move_entry = {
+                "dropDate": drop_date,
+                "ownedStartDate": owned_start_date,
+                "droppedPlayerId": dpid,
+                "droppedPlayerName": dname,
+                "pickedUpByTeamId": pickup_team_id,
+                "pickedUpByName": pickup_team.get("firstName")
+                or pickup_team.get("fullTeamName")
+                or f"Team {pickup_team_id}",
+                "pickedUpByTeamName": pickup_team.get("fullTeamName", ""),
+                "pickedUpDate": pickup_date,
+                "pickedUpEndDate": pickup_end_date,
+                "stillOwned": pickup_end_date == latest_date,
+                "addedPlayerId": added_p["playerId"] if added_p else None,
+                "addedPlayerName": added_p["playerName"] if added_p else None,
+                "addedEndDate": added_end_date if added_p else None,
+                "droppedTotals": dropped_totals,
+                "addedTotals": added_totals,
+                "diffTotals": _diff_stats(dropped_totals, added_totals),
+                "droppedAvg": dropped_avg,
+                "addedAvg": added_avg,
+                "diffAvg": _diff_stats(dropped_avg, added_avg),
+            }
+            moves_by_team.setdefault(drop_team_id, []).append(move_entry)
+
+    # Roll up per manager
+    managers_out: list[dict[str, Any]] = []
+    total_moves = 0
+
+    for t in teams:
+        tid = t["teamId"]
+        m_moves = moves_by_team.get(tid, [])
+        m_moves.sort(key=lambda m: m["diffTotals"]["z"], reverse=True)
+        total_moves += len(m_moves)
+
+        def _agg(field: str) -> dict[str, Any]:
+            keys = ("gp", "mins", "fgMade", "fgAtt", "ftMade", "ftAtt", "threes", "pts", "rebs", "asts", "stls", "blks", "tos")
+            sums = {k: sum(m[field][k] for m in m_moves) for k in keys}
+            gs_s = round(sum(m[field]["gs"] for m in m_moves), 1)
+            z_s = round(sum(m[field].get("z", 0.0) for m in m_moves), 2)
+            sums["fgPer"] = round(sums["fgMade"] / sums["fgAtt"], 4) if sums["fgAtt"] > 0 else 0.0
+            sums["ftPer"] = round(sums["ftMade"] / sums["ftAtt"], 4) if sums["ftAtt"] > 0 else 0.0
+            sums["gs"] = gs_s
+            sums["z"] = z_s
+            return sums
+
+        agg_dropped = _agg("droppedTotals")
+        agg_added = _agg("addedTotals")
+        agg_dropped_avg = _per_game_stats(agg_dropped)
+        agg_added_avg = _per_game_stats(agg_added)
+
+        managers_out.append(
+            {
+                "teamId": tid,
+                "fullTeamName": t["fullTeamName"],
+                "firstName": t["firstName"],
+                "dropsCount": len(m_moves),
+                "droppedTotals": agg_dropped,
+                "addedTotals": agg_added,
+                "diffTotals": _diff_stats(agg_dropped, agg_added),
+                "droppedAvg": agg_dropped_avg,
+                "addedAvg": agg_added_avg,
+                "diffAvg": _diff_stats(agg_dropped_avg, agg_added_avg),
+                "moves": m_moves,
+            }
+        )
+
+    managers_out.sort(key=lambda m: m["diffTotals"]["z"], reverse=True)
+    return {
+        "managers": managers_out,
+        "totalMoves": total_moves,
+        "asOfDate": latest_date,
+    }
+
+
 # ---------------------------------------------------------------------------
 # ESPN Public NBA Stats & Schedule
 # ---------------------------------------------------------------------------
@@ -944,8 +1442,8 @@ def backfill_daily_boxscores(
     latest_daily: pd.DataFrame,
     nba_schedule: list[dict[str, Any]],
     existing_boxscores: dict[str, Any],
-    backfill_days: int = 14,
-    max_cached_days: int = 30,
+    backfill_days: int = 180,
+    max_cached_days: int = 200,
 ) -> tuple[dict[str, Any], str]:
     boxes = dict(existing_boxscores or {})
 
@@ -1184,6 +1682,11 @@ def main() -> int:
         if "!notice0" in existing_board[d_key]:
             existing_board.pop(d_key, None)
 
+    # Fetch public Yahoo league transactions for Fun Stats (Unluckiest Drops)
+    print("Fetching public Yahoo league transactions...")
+    transactions = fetch_all_transactions(session, league_id, season_year)
+    print(f"Fetched {len(transactions)} add/drop transactions.")
+
     daily_boxscores, latest_game_date = backfill_daily_boxscores(
         season_year,
         current_scoring_period,
@@ -1191,6 +1694,17 @@ def main() -> int:
         nba_schedule,
         existing_common.get("dailyBoxScores", {}),
     )
+    unluckiest_drops = build_unluckiest_drops(
+        transactions, daily_boxscores, teams, draft_rows
+    )
+    print(
+        f"Computed Unluckiest Drops: {unluckiest_drops['totalMoves']} picked-up drops "
+        f"across {len(unluckiest_drops['managers'])} managers."
+    )
+
+    league_payload["funStats"] = {
+        "unluckiestDrops": unluckiest_drops,
+    }
     # Prune any mislabeled future messageboard date beyond latest_game_date if no games played
     max_box_date = max(daily_boxscores.keys()) if daily_boxscores else latest_game_date
     for d_key in list(existing_board.keys()):
