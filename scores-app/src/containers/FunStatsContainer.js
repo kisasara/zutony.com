@@ -859,7 +859,7 @@ function FunStatsContainer({ data }) {
             <DetailHeadLeft>
               <span className='zs-card-title'>
                 Hall of Shame — Top {hallOfShame.length} Worst Individual Drops (
-                {isDropVsPre ? 'Biggest Breakouts' : 'Most ROS Value Lost'})
+                {isDropVsPre ? 'Biggest Post-Drop Breakouts' : 'Most ROS Value Lost'})
               </span>
               <PeriodLegend>
                 League-wide worst single drops (
