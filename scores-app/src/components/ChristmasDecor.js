@@ -28,7 +28,7 @@ const LIGHT_COUNT = 22;
 function ChristmasLights() {
   const bulbs = Array.from({ length: LIGHT_COUNT }, (_, i) => {
     const color = BULB_COLORS[i % BULB_COLORS.length];
-    const sag = i % 2 === 0 ? 11 : 17;
+    const sag = i % 2 === 0 ? 7 : 12;
     return { i, color, sag, delay: (i % 4) * 0.55 };
   });
 
@@ -262,10 +262,10 @@ const LightsBar = styled.div`
   top: 0;
   left: 0;
   right: 0;
-  height: 32px;
+  height: 54px;
   pointer-events: none;
   z-index: 25;
-  overflow: hidden;
+  overflow: visible;
 `;
 
 const CordSvg = styled.svg`

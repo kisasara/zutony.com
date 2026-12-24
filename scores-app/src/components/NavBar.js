@@ -207,10 +207,10 @@ const HeaderWrap = styled.header`
   width: 100%;
   max-width: 1280px;
   margin: 0 auto;
-  padding: ${(props) => (props.$christmas ? '28px 20px 0 20px' : '16px 20px 0 20px')};
+  padding: ${(props) => (props.$christmas ? '34px 20px 0 20px' : '16px 20px 0 20px')};
 
   @media (max-width: 768px) {
-    padding: ${(props) => (props.$christmas ? '24px 10px 0 10px' : '10px 10px 0 10px')};
+    padding: ${(props) => (props.$christmas ? '30px 10px 0 10px' : '10px 10px 0 10px')};
   }
 `;
 
