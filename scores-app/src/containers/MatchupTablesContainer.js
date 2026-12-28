@@ -9,6 +9,23 @@ import {
   getMatchupWinProbability,
 } from '../utils/probabilityMath';
 
+function pairByMatchup(rows) {
+  const byId = new Map(rows.map((r) => [r.teamId, r]));
+  const seen = new Set();
+  const paired = [];
+  rows.forEach((r) => {
+    if (seen.has(r.teamId)) return;
+    seen.add(r.teamId);
+    paired.push(r);
+    const opp = byId.get(r.awayId);
+    if (opp && !seen.has(opp.teamId)) {
+      seen.add(opp.teamId);
+      paired.push(opp);
+    }
+  });
+  return paired;
+}
+
 function MatchupTablesContainer(props) {
   const data = props.data;
   const teams = props.teams;
@@ -28,10 +45,13 @@ function MatchupTablesContainer(props) {
     };
   });
 
+  const getWeekRows = (wk) =>
+    pairByMatchup(scoreboardData.filter((row) => row.week === wk));
+
   const [week, setWeek] = useState(currentWeek);
   const [teamId, setTeamId] = useState('');
-  const [displayList, setDisplayList] = useState(
-    scoreboardData.filter((row) => row.week === currentWeek)
+  const [displayList, setDisplayList] = useState(() =>
+    getWeekRows(currentWeek)
   );
 
   const statisticData = displayList.map((row) => {
@@ -82,7 +102,7 @@ function MatchupTablesContainer(props) {
   if (week > currentWeek + 1) {
     setWeek(currentWeek);
     setTeamId('');
-    setDisplayList(scoreboardData.filter((row) => row.week === currentWeek));
+    setDisplayList(getWeekRows(currentWeek));
   }
 
   const availableWeeks = [
@@ -94,7 +114,7 @@ function MatchupTablesContainer(props) {
     if (Number.isNaN(val)) return;
     setWeek(val);
     setTeamId('');
-    setDisplayList(scoreboardData.filter((row) => row.week === val));
+    setDisplayList(getWeekRows(val));
   };
 
   const handleTeamIdChange = (e) => {
@@ -102,7 +122,7 @@ function MatchupTablesContainer(props) {
     if (!raw) {
       setTeamId('');
       setWeek(currentWeek);
-      setDisplayList(scoreboardData.filter((row) => row.week === currentWeek));
+      setDisplayList(getWeekRows(currentWeek));
       return;
     }
     const val = parseInt(raw, 10);
