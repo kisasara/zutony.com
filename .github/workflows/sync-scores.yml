@@ -2,8 +2,8 @@ name: Sync Scores (ur mom)
 
 on:
   schedule:
-    # Run hourly at :17 UTC (off-peak minute to avoid GitHub Actions :00 cron drops)
-    - cron: '17 * * * *'
+    # Run every 15 minutes at off-peak minutes (avoids :00/:30 GitHub Actions cron spikes)
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
     inputs:
       force_full_sync:
@@ -14,6 +14,10 @@ on:
 
 permissions:
   contents: write
+
+concurrency:
+  group: sync-scores
+  cancel-in-progress: false
 
 jobs:
   sync:
